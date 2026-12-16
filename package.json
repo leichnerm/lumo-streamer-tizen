@@ -6,6 +6,7 @@
   "repository": "github:exzos28/tizen-os-ambilight",
   "license": "MIT",
   "scripts": {
+    "wgt": "bash tv/scripts/build_wgt.sh",
     "changeset": "changeset",
     "version-packages": "changeset version && node scripts/sync-versions.mjs",
     "release": "changeset publish",

@@ -6,6 +6,21 @@
 | `app/` | Source of the launcher (Preact + TypeScript + Vite, drawn with the UI kit [`@ambilight/ui`](../packages/ui/README.md) like the controller's web app): lighting on/off, brightness, mode, style, whether the TV supports capture and where the colors go |
 | `ui/` | The launcher as packaged: `config.xml`, `icon.png`, `tizen_web_project.yaml`, plus `index.html` and `assets/` built by `app/` (not in git) |
 
+## Build for Apps2Samsung
+
+From the repository root, run `npm run wgt`. The output is
+`tv/release/ambilight-tv-v<version>.wgt` with a SHA-256 checksum in the same folder.
+[Install the WGT through Apps2Samsung](../docs/INSTALL.md#40-install-with-apps2samsung)
+to sign it for your TV.
+
+Use Node.js 22.16+ or 24, npm, Docker with Linux amd64 support, Bash, Python 3,
+curl, shasum, rsync, zip and unzip. On macOS the script starts Docker Desktop
+if needed. The first run downloads the Tizen tools and, if missing, .NET SDK 8
+into `tv/.build-tools/`. Only the Tizen packager runs in Docker. The build uses
+the current working tree, including uncommitted changes.
+
+## Build in VS Code
+
 Both apps ship as one hybrid package — building `ui/` also builds `service/`. Build the launcher first, then build `ui/` in VS Code as before:
 
 ```sh
