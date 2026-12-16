@@ -191,6 +191,13 @@ namespace Service
 
         private static void VideoPlaneLoopTests()
         {
+            using var stop = new CancellationTokenSource();
+            var source = new FakePlane(new[] { 0, 0, -1 }, (960, 540), stop, 3);
+            var images = new List<PlaneGeometry?>();
+            VideoPlaneCapture.Run(source, 4, 3, f => { }, (e, d) => { }, new CaptureStatus(), stop.Token, Fast, images.Add);
+            Check(images.Count == 3 && images[0]?.W == 960 && images[1]?.H == 540 && images[2] == null,
+                "every capture reaches the image output even with identical edges, followed by blanking");
+
             var r = RunPlane(new[] { 0, 0, 0 }, (960, 540), 3);
             Check(r.clean && r.frames.Count == 3 && !IsBlack(r.frames[0]), "rc 0: every call gives a frame; a cancelled token is a clean stop");
             Check(ReferenceEquals(r.frames[0], r.frames[2]), "an unchanged picture hands out the same frame (outputs may keep it)");
@@ -258,7 +265,9 @@ namespace Service
             calls.Clear();
             router = Router(CaptureBackend.Auto, new CaptureStatus(), CaptureFailure.None, calls);
             router.Run(CancellationToken.None);
-            Check(string.Join(",", calls) == "ppi", "auto: a working hardware capture never touches the video plane");
+            router.Run(CancellationToken.None, requireImage: true);
+            router.Run(CancellationToken.None);
+            Check(string.Join(",", calls) == "ppi,plane,ppi", "HyperHDR selects the video plane only while enabled");
 
             calls.Clear();
             router = Router(CaptureBackend.Ppi, new CaptureStatus(), CaptureFailure.Symbols, calls);

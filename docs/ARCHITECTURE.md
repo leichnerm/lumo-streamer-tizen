@@ -14,8 +14,8 @@ wiring in [HARDWARE.md](HARDWARE.md).
 ┌─────────────────────────────────────────────────────────────┐
 │  Samsung Tizen TV                                           │
 │                                                             │
-│  libvideoenhance.so ─► Capture.cs ─► EdgeFrame ─┬─► Esp32Output    │
-│  (HW video engine)      (.NET)                  └─► HyperHdrOutput │
+│  PPI or video plane ─► EdgeFrame ────────────────► Esp32Output    │
+│  Video plane ────────► VideoImage (64×36 RGB) ───► HyperHdrOutput │
 │                                                                    │
 │  Service_App.cs — lifecycle, outputs, event log                    │
 │  Discovery.cs — finds ESP32s in the background                     │
@@ -56,8 +56,8 @@ wiring in [HARDWARE.md](HARDWARE.md).
    controllers and IP changes are picked up while streaming. A host is dropped after
    2 minutes without a reply.
 3. Starts the enabled outputs and, after 2 s, the capture loop (`Capture.Run()`, or the
-   [video plane](#video-plane-capture-tvs-without-the-hardware-one) on TVs without the hardware
-   capture; `CaptureRouter.cs` picks, `CaptureLoop.cs` runs and restarts it on its own thread). Capture does **not** wait for
+   [video plane](#video-plane-capture-tvs-without-the-hardware-one) when HyperHDR is enabled or hardware
+   capture is unavailable in auto mode; `CaptureRouter.cs` picks, `CaptureLoop.cs` runs and restarts it on its own thread). Capture does **not** wait for
    discovery — frames go to whichever outputs have somewhere to send.
 4. If capture fails (library or symbols missing, invalid HW condition), retries after
    1, 2, 3, 5 and 10 s (the video processor is often not ready right after the TV boots), then
@@ -73,13 +73,12 @@ wiring in [HARDWARE.md](HARDWARE.md).
 
 ### Outputs
 
-Capture hands every frame (`EdgeFrame`: the 14 samples) to each enabled output; no output
-can block capture or another output.
+ESP32 receives 14 edge samples. HyperHDR receives the downscaled video plane.
 
 | Output | Transport | Runs on | Notes |
 |--------|-----------|---------|-------|
 | `Esp32Output` | UDP 9001 to every discovered host | capture thread (UDP never blocks) | [Frame format](NETWORKING.md#color-frame-udp-9001) |
-| `HyperHdrOutput` | TCP to HyperHDR's FlatBuffers server | own sender + reader threads, one-frame mailbox | Renders a small image (`EdgeImage.cs`); reply-based liveness, reconnect backoff 1–5 s. See [HYPERHDR.md](HYPERHDR.md) |
+| `HyperHdrOutput` | TCP to HyperHDR's FlatBuffers server | own sender + reader threads, one-frame mailbox | Sends RGB from `VideoImage.cs`; reply-based liveness, reconnect backoff 1–5 s. See [HYPERHDR.md](HYPERHDR.md) |
 
 Which outputs run can change while the service runs ([`set-outputs`](#commands),
 `App.ApplyOutputs`): an output that is turned off is stopped, one that is turned on is
@@ -144,11 +143,9 @@ service owns, and the same 14 spots are averaged from it (BT.601 limited range, 
 conversion) into the same `EdgeFrame`. Experimental: it depends on firmware details confirmed on
 a few TVs only ([RESEARCH.md](RESEARCH.md#video-plane-capture-libvideo-capture)).
 
-- **When**: only after `Capture.Run` fails with `library` or `symbols` (the TV has no hardware
-  capture; a retry can't change that). `hardware` failures (not ready after boot) are retried as
-  before, so a TV whose hardware capture works never loads these libraries.
-  `"captureBackend"` in `res/ambilight.json` (`auto` | `ppi` | `videoPlane`) overrides it for
-  testing.
+- **When**: HyperHDR always selects the video plane. With HyperHDR off, the package
+  setting selects the backend. In auto mode, only missing hardware libraries or symbols
+  trigger fallback to the video plane.
 - **Loading**: the capture implementation needs `libtzcapturec.so`, which the TV refuses to apps
   (EPERM); it is used only for protected video, so the package ships a stub
   (`res/libtzcapturec.so`, every function fails; source and build in `tv/service/native/`) that is

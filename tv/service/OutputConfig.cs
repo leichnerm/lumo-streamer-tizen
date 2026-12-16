@@ -312,8 +312,8 @@ namespace Service
             s.Port        = OutputConfig.GetInt(obj, "port",        s.Port,        1, 65535, "hyperhdr", warnings, ref valid);
             s.Priority    = OutputConfig.GetInt(obj, "priority",    s.Priority,    HyperHdrProtocol.MinPriority, HyperHdrProtocol.MaxPriority, "hyperhdr", warnings, ref valid);
             var sizeWarnings = new List<string>();
-            s.ImageWidth  = OutputConfig.GetInt(obj, "imageWidth",  s.ImageWidth,  EdgeImage.MinSize, EdgeImage.MaxSize, "hyperhdr", sizeWarnings, ref valid);
-            s.ImageHeight = OutputConfig.GetInt(obj, "imageHeight", s.ImageHeight, EdgeImage.MinSize, EdgeImage.MaxSize, "hyperhdr", sizeWarnings, ref valid);
+            s.ImageWidth  = OutputConfig.GetInt(obj, "imageWidth",  s.ImageWidth,  VideoImage.MinSize, VideoImage.MaxSize, "hyperhdr", sizeWarnings, ref valid);
+            s.ImageHeight = OutputConfig.GetInt(obj, "imageHeight", s.ImageHeight, VideoImage.MinSize, VideoImage.MaxSize, "hyperhdr", sizeWarnings, ref valid);
             warnings.AddRange(sizeWarnings);
             foreach (var w in sizeWarnings) imageSizeWarnings.Add($"{w} — using the default");
 

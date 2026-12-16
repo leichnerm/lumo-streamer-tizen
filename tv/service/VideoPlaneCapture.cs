@@ -43,7 +43,8 @@ namespace Service
         }
 
         public static bool Run(IVideoPlaneSource source, int h, int v, Action<EdgeFrame> onFrame,
-            Action<string, string> log, CaptureStatus status, CancellationToken token, Timing timing = null)
+            Action<string, string> log, CaptureStatus status, CancellationToken token, Timing timing = null,
+            Action<PlaneGeometry?> onImage = null)
         {
             timing ??= new Timing();
             int lastW = 0, lastH = 0;
@@ -82,7 +83,8 @@ namespace Service
                         frame = new EdgeFrame(h, v, (byte[])colors.Clone());
                     status.Frame(frame, callMs, 1, 0, 0);
                     onFrame(frame);
-                    Wait(token, timing.FrameMs - callMs);
+                    onImage?.Invoke(g);
+                    Wait(token, timing.FrameMs - (int)(Environment.TickCount64 - start));
                     continue;
                 }
 
@@ -109,6 +111,7 @@ namespace Service
                 {
                     status.Frame(black, callMs, 1, 1, rc);
                     onFrame(black);
+                    onImage?.Invoke(null);
                     frame = black;
                 }
                 Wait(token, timing.IdleMs - callMs);

@@ -147,7 +147,7 @@ namespace Service
             var router = new CaptureRouter(backend,
                 token => Capture.Run(OnFrame, (evt, data) => SendLog(evt, data), _captureStatus, () => _captureSettings.DelayMs, token),
                 RunVideoPlane, _captureStatus, (e, d) => SendLog(e, d));
-            _capture = new CaptureLoop(router.Run, _captureStatus, (e, d) => SendLog(e, d), 2000, new[] { 1_000, 2_000, 3_000, 5_000, 10_000, 30_000 });
+            _capture = new CaptureLoop(token => router.Run(token, _hyperHdr != null), _captureStatus, (e, d) => SendLog(e, d), 2000, new[] { 1_000, 2_000, 3_000, 5_000, 10_000, 30_000 });
             _capture.Start();
         }
 
@@ -203,7 +203,15 @@ namespace Service
                 return false;
             }
             return VideoPlaneCapture.Run(_videoPlane, Config.TargetCaptureW, Config.TargetCaptureH, OnFrame,
-                (e, d) => SendLog(e, d), _captureStatus, token);
+                (e, d) => SendLog(e, d), _captureStatus, token, onImage: geometry =>
+                {
+                    var output = _hyperHdr;
+                    if (output == null) return;
+                    var settings = output.Settings;
+                    output.Offer(geometry.HasValue
+                        ? VideoImage.Resize(_videoPlane.Y, _videoPlane.C, geometry.Value, settings.ImageWidth, settings.ImageHeight)
+                        : new byte[settings.ImageWidth * settings.ImageHeight * 3]);
+                });
         }
 
         // Called on the capture thread for every frame; must not block. The outputs can be
@@ -211,7 +219,6 @@ namespace Service
         private void OnFrame(EdgeFrame frame)
         {
             _esp32?.Send(frame);        // UDP, non-blocking
-            _hyperHdr?.Offer(frame);    // mailbox; sent on the HyperHDR thread
         }
 
         #endregion
@@ -248,6 +255,8 @@ namespace Service
                     started.Start();
                 }
                 _hyperHdr = started;
+                if ((oldHyperHdr == null) != (started == null) && _capture != null && !_capture.IsPaused)
+                    _capture.Restart();
                 // Closing the socket releases our priority in HyperHDR. Dispose waits for the
                 // sender thread (up to a connect timeout), so not on the main thread: the
                 // command's reply must not wait for it.

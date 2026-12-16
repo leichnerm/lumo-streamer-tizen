@@ -25,7 +25,7 @@ namespace Service
                 return EndToEnd(args[1], int.Parse(args[2]), int.Parse(args[3]));
 
             LazyLoadTests();   // first: before anything else touches Google.FlatBuffers
-            EdgeImageTests();
+            VideoImageTests();
             ProtocolTests();
             ConfigTests();
             CommandConfigTests();
@@ -60,7 +60,7 @@ namespace Service
 
         // The service must not load Google.FlatBuffers unless HyperHDR is enabled: config
         // parsing (which validates the HyperHDR section), the status JSON with HyperHDR off and
-        // the edge image must all work without it.
+        // the video image must all work without it.
         private static void LazyLoadTests()
         {
             var cfg = OutputConfig.Parse(@"{ ""hyperhdr"": { ""enabled"": true, ""host"": ""10.0.0.5"", ""priority"": 100 } }");
@@ -68,11 +68,11 @@ namespace Service
             var status = new CaptureStatus();
             status.Frame(DistinctFrame(), 140, 14, 0, 0);
             StatusJson.Build(w => StatusJson.WriteService(w, "1.0.0", status, null, null, cfg));
-            EdgeImage.Render(DistinctFrame(), 16, 9);
-            Check(!IsLoaded("Google.FlatBuffers"), "config, set-outputs parsing, status JSON and edge image don't load Google.FlatBuffers");
+            VideoImage.Resize(new byte[4096], new byte[2048], new PlaneGeometry(64, 64, 64, 64), 16, 9);
+            Check(!IsLoaded("Google.FlatBuffers"), "config, set-outputs parsing, status JSON and video image don't load Google.FlatBuffers");
         }
 
-        // ---------------------------------------------------------------- EdgeImage
+        // ---------------------------------------------------------------- VideoImage
 
         // h=4, v=3; every sample gets a unique color so orientation mistakes show up.
         private static EdgeFrame DistinctFrame()
@@ -83,70 +83,22 @@ namespace Service
             return new EdgeFrame(h, v, rgb);
         }
 
-        private static byte[] Px(byte[] img, int w, int x, int y) => new[] { img[(y * w + x) * 3], img[(y * w + x) * 3 + 1], img[(y * w + x) * 3 + 2] };
-        private static byte[] Sample(EdgeFrame f, int offset, int i) => new[] { f.Rgb[offset + i * 3], f.Rgb[offset + i * 3 + 1], f.Rgb[offset + i * 3 + 2] };
-        private static bool Same(byte[] a, byte[] b) => a[0] == b[0] && a[1] == b[1] && a[2] == b[2];
-        private static int Dist(byte[] a, byte[] b) => Math.Abs(a[0] - b[0]) + Math.Abs(a[1] - b[1]) + Math.Abs(a[2] - b[2]);
-
-        // The sample (by flat index) whose color is closest to the pixel.
-        private static int Closest(EdgeFrame f, byte[] px)
+        private static void VideoImageTests()
         {
-            int best = -1, bestD = int.MaxValue, n = 2 * (f.H + f.V);
-            for (int i = 0; i < n; i++)
-            {
-                int d = Dist(px, new[] { f.Rgb[i * 3], f.Rgb[i * 3 + 1], f.Rgb[i * 3 + 2] });
-                if (d < bestD) { bestD = d; best = i; }
-            }
-            return best;
-        }
-
-        private static void EdgeImageTests()
-        {
-            var f = DistinctFrame();
-            int w = 64, h = 36;
-            var img = EdgeImage.Render(f, w, h);
-            Check(img.Length == w * h * 3, "image size is w*h*3");
-
-            // Corners: the first/last sample of an edge sits exactly on its corner.
-            Check(Same(Px(img, w, 0, 0), Sample(f, f.TopOffset, 0)), "top-left pixel = first top sample");
-            Check(Same(Px(img, w, w - 1, 0), Sample(f, f.TopOffset, f.H - 1)), "top-right pixel = last top sample");
-            Check(Same(Px(img, w, 0, h - 1), Sample(f, f.BottomOffset, f.H - 1)), "bottom-left pixel = last bottom sample (bottom runs right → left)");
-
-            // Orientation along each edge (flat sample indices: top 0-3, right 4-6, bottom 7-10, left 11-13).
-            Check(Closest(f, Px(img, w, w - 1, 1)) == 4, "right edge near the top ≈ first right sample");
-            Check(Closest(f, Px(img, w, w - 1, h - 2)) == 6, "right edge near the bottom ≈ last right sample");
-            Check(Closest(f, Px(img, w, 1, h - 1)) == 10, "bottom edge near the left ≈ last bottom sample");
-            Check(Closest(f, Px(img, w, w - 2, h - 1)) == 7, "bottom edge near the right ≈ first bottom sample");
-            Check(Closest(f, Px(img, w, 0, h - 2)) == 11, "left edge near the bottom ≈ first left sample");
-            Check(Closest(f, Px(img, w, 0, 1)) == 13, "left edge near the top ≈ last left sample");
-
-            // Linear interpolation: halfway between the 2nd and 3rd top samples.
-            var mid = Px(img, w, (w - 1) / 2, 0);
-            var a = Sample(f, f.TopOffset, 1); var b = Sample(f, f.TopOffset, 2);
-            bool between = true;
-            for (int c = 0; c < 3; c++) between &= mid[c] >= Math.Min(a[c], b[c]) && mid[c] <= Math.Max(a[c], b[c]);
-            Check(between, "top-centre pixel is interpolated between the two middle top samples");
-
-            // Rendering into a reused buffer gives the same image, whatever was in it before.
-            var reused = new byte[w * h * 3];
-            for (int i = 0; i < reused.Length; i++) reused[i] = 0xAB;
-            Check(ReferenceEquals(EdgeImage.Render(f, w, h, reused), reused) && reused.AsSpan().SequenceEqual(img),
-                "rendering into a reused buffer overwrites it with the same image");
-
-            // Uniform frame → uniform image.
-            var red = new byte[2 * (4 + 3) * 3];
-            for (int i = 0; i < red.Length; i += 3) red[i] = 200;
-            var u = EdgeImage.Render(new EdgeFrame(4, 3, red), 32, 18);
-            bool uniform = true;
-            for (int i = 0; i < u.Length; i += 3) uniform &= u[i] == 200 && u[i + 1] == 0 && u[i + 2] == 0;
-            Check(uniform, "uniform frame renders a uniform image");
-
-            // Single sample per edge.
-            var one = new EdgeFrame(1, 1, new byte[] { 10, 0, 0, 0, 20, 0, 0, 0, 30, 40, 0, 0 });
-            var o = EdgeImage.Render(one, 16, 16);
-            Check(Same(Px(o, 16, 8, 0), new byte[] { 10, 0, 0 }) && Same(Px(o, 16, 15, 8), new byte[] { 0, 20, 0 })
-                  && Same(Px(o, 16, 8, 15), new byte[] { 0, 0, 30 }) && Same(Px(o, 16, 0, 8), new byte[] { 40, 0, 0 }),
-                  "one sample per edge fills each edge with that sample");
+            var g = new PlaneGeometry(128, 72, 132, 136);
+            var y = new byte[g.YPitch * g.H];
+            var uv = new byte[g.CPitch * g.H / 2];
+            Array.Fill(y, (byte)16);
+            Array.Fill(uv, (byte)128);
+            int center = 36 * g.YPitch + 64;
+            y[center] = y[center + 1] = 235;
+            y[71 * g.YPitch + 127] = 235;
+            uv[18 * g.CPitch + 65] = 160;
+            var image = VideoImage.Resize(y, uv, g, 64, 36);
+            int i = (18 * 64 + 32) * 3;
+            Check(image.Length == 6912 && image[0] == 0 && image[^1] == 64, "64x36 RGB includes last pixel");
+            Check(image[i] == 179 && image[i + 1] == 101 && image[i + 2] == 127,
+                "interior cell averages luma and uses NV12 chroma with independent pitches");
         }
 
         // ---------------------------------------------------------------- Protocol
@@ -797,7 +749,7 @@ namespace Service
         {
             Directory.CreateDirectory(dir);
             File.WriteAllBytes(Path.Combine(dir, "register.bin"), HyperHdrProtocol.EncodeRegister("Tizen Ambilight", 150));
-            var rgb = EdgeImage.Render(DistinctFrame(), 16, 9);
+            var rgb = VideoImage.Resize(new byte[4096], new byte[2048], new PlaneGeometry(64, 64, 64, 64), 16, 9);
             File.WriteAllBytes(Path.Combine(dir, "image.bin"), HyperHdrProtocol.EncodeRawImage(rgb, 16, 9));
             Console.WriteLine($"wrote {dir}/register.bin and {dir}/image.bin");
         }
@@ -921,9 +873,9 @@ namespace Service
             // ~7 fps for 6 s, colors cycling so HyperHDR sees changing input.
             for (int i = 0; i < 42; i++)
             {
-                var rgb = new byte[2 * (4 + 3) * 3];
+                var rgb = new byte[64 * 36 * 3];
                 for (int k = 0; k < rgb.Length; k += 3) { rgb[k] = (byte)(i * 6); rgb[k + 1] = 80; rgb[k + 2] = (byte)(255 - i * 6); }
-                output.Offer(new EdgeFrame(4, 3, rgb));
+                output.Offer(rgb);
                 Thread.Sleep(140);
             }
 
@@ -976,11 +928,11 @@ namespace Service
         private static bool StreamUntil(HyperHdrOutput output, Func<bool> condition, int timeoutMs)
         {
             long deadline = Environment.TickCount64 + timeoutMs;
-            var rgb = new byte[2 * (4 + 3) * 3];
+            var rgb = new byte[64 * 36 * 3];
             while (Environment.TickCount64 < deadline)
             {
                 if (condition()) return true;
-                output.Offer(new EdgeFrame(4, 3, rgb));
+                output.Offer(rgb);
                 Thread.Sleep(140);
             }
             return condition();

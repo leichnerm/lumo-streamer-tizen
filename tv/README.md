@@ -90,7 +90,7 @@ service/
   Esp32Output.cs      UDP frames to discovered ESP32s
   HyperHdrOutput.cs   HyperHDR FlatBuffers client (see docs/HYPERHDR.md)
   HyperHdrProtocol.cs FlatBuffers messages, written by hand against HyperHDR's schema
-  EdgeImage.cs        Edge samples → small RGB image for HyperHDR
+  VideoImage.cs       Video plane → small RGB image for HyperHDR
   OutputConfig.cs     Parses res/ambilight.json
   EdgeFrame.cs        One frame of edge samples
   Config.cs           Ports, discovery timing, sample points, edge inset, default delays

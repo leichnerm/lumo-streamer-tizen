@@ -39,9 +39,12 @@ namespace Service
             _log = log;
         }
 
-        public bool Run(CancellationToken token)
+        public bool Run(CancellationToken token) => Run(token, false);
+
+        // PPI exposes only edge measurements. HyperHDR needs the whole picture.
+        public bool Run(CancellationToken token, bool requireImage)
         {
-            if (_mode == CaptureBackend.VideoPlane || (_mode == CaptureBackend.Auto && _noHardwareCapture))
+            if (requireImage || _mode == CaptureBackend.VideoPlane || (_mode == CaptureBackend.Auto && _noHardwareCapture))
                 return RunVideoPlane(token);
 
             _status.Backend(Ppi);
