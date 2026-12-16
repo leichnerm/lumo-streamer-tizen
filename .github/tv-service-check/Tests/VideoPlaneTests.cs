@@ -102,14 +102,23 @@ namespace Service
 
         private static readonly VideoPlaneCapture.Timing Fast = new VideoPlaneCapture.Timing { FrameMs = 0, IdleMs = 0, BlankAfterMs = 0, MaxErrors = 5 };
 
+        private sealed class TestSink : IFrameSink
+        {
+            private readonly byte[] _pixels;
+            public readonly List<byte[]> Frames = new List<byte[]>();
+            public TestSink(VideoPlaneCapture.Timing t) => _pixels = new byte[t.OutputWidth * t.OutputHeight * 3];
+            public Span<byte> Pixels => _pixels;
+            public void Publish() => Frames.Add(Pixels.ToArray());
+        }
+
         private static (bool clean, CaptureStatus status, List<byte[]> frames, FakePlane plane) RunPlane(int[] codes, (int, int) size, int cancelAfter, VideoPlaneCapture.Timing timing = null)
         {
             var cts = new CancellationTokenSource();
             var plane = new FakePlane(codes, size, cts, cancelAfter);
             var status = new CaptureStatus();
-            var frames = new List<byte[]>();
-            bool clean = VideoPlaneCapture.Run(plane, frames.Add, (e, d) => { }, status, cts.Token, timing ?? Fast);
-            return (clean, status, frames, plane);
+            var sink = new TestSink(timing ?? Fast);
+            bool clean = VideoPlaneCapture.Run(plane, sink, (e, d) => { }, status, cts.Token, timing ?? Fast);
+            return (clean, status, sink.Frames, plane);
         }
 
         private static bool IsBlack(byte[] f) => f.AsSpan().IndexOfAnyExcept((byte)0) < 0;

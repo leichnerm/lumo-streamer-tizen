@@ -56,6 +56,7 @@ namespace Service
             var settings = output.Settings;
             var timing = new VideoPlaneCapture.Timing {
                 Width = settings.Width, Height = settings.Height,
+                OutputWidth = settings.OutputWidth, OutputHeight = settings.OutputHeight,
                 FrameMs = settings.Fps == 0 ? 0 : (int)Math.Round(1000.0 / settings.Fps),
                 IdleMs = settings.IdleMs, BlankAfterMs = settings.BlankMs
             };
@@ -105,7 +106,7 @@ namespace Service
                     token.WaitHandle.WaitOne(Math.Max(300, timing.IdleMs));
                 }
             }
-            return VideoPlaneCapture.Run(screen ? _screen : _videoPlane, output.Offer, SendLog, _captureStatus, token, timing);
+            return VideoPlaneCapture.Run(screen ? _screen : _videoPlane, output, SendLog, _captureStatus, token, timing);
         }
 
         private void Apply(HyperHdrSettings settings)
@@ -116,7 +117,11 @@ namespace Service
             _config = settings;
             _hyperHdr = next;
             if (_capture != null && !_capture.IsPaused) _capture.Restart();
-            if (old != null) Task.Run(old.Dispose);
+            if (old != null)
+            {
+                old.Stop();
+                Task.Run(old.Dispose);
+            }
         }
 
         void ICommandTarget.SetOutputs(HyperHdrSettings settings)

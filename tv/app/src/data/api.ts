@@ -3,6 +3,7 @@ import type { ServiceCommandResult } from '@ambilight/protocol';
 export interface Tuning {
   method: 'plane' | 'screen' | 'auto';
   width: number;
+  outputWidth: number;
   fps: number;
   idleMs: number;
   blankMs: number;

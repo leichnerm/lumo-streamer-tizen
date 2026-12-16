@@ -11,6 +11,7 @@
 
   <ItemGroup>
     <Compile Include="Program.cs" />
+    <Compile Include="FramePerformanceTests.cs" />
     <Compile Include="../../../tv/service/VideoImage.cs" />
     <Compile Include="../../../tv/service/HyperHdrProtocol.cs" />
     <Compile Include="../../../tv/service/HyperHdrOutput.cs" />

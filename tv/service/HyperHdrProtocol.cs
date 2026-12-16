@@ -44,8 +44,8 @@ namespace Service
 
         // The vector is built first (FlatBuffers writes backwards) and its byte
         // count is a multiple of four. Its pixels occupy the final bytes with no padding.
-        public static byte[] CreateImagePacket() =>
-            Frame(EncodeRawImage(new byte[VideoImage.Bytes], VideoImage.Width, VideoImage.Height));
+        public static byte[] CreateImagePacket(int width, int height) =>
+            Frame(EncodeRawImage(new byte[width * height * 3], width, height));
 
         public static byte[] EncodeRawImage(byte[] rgb, int width, int height)
         {

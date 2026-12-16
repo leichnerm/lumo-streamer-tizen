@@ -24,6 +24,7 @@ namespace Service
                 return EndToEnd(args[1], int.Parse(args[2]), int.Parse(args[3]));
 
             VideoImageTests();
+            FramePerformanceTests();
             ProtocolTests();
             RegressionTests();
             CaptureLoopTests();
@@ -51,7 +52,7 @@ namespace Service
             y[center] = y[center + 1] = 235;
             y[71 * g.YPitch + 127] = 235;
             uv[18 * g.CPitch + 65] = 160;
-            var image = VideoImage.Resize(y, uv, g);
+            var image = VideoImage.Resize(y, uv, g, 64, 36);
             int i = (18 * 64 + 32) * 3;
             Check(image.Length == 6912 && image[0] == 0 && image[^1] == 64, "64x36 RGB includes last pixel");
             Check(image[i] == 179 && image[i + 1] == 101 && image[i + 2] == 127,
@@ -128,16 +129,16 @@ namespace Service
                 var c = new byte[g.CPitch * g.H / 2];
                 random.NextBytes(y);
                 random.NextBytes(c);
-                var actual = VideoImage.Resize(y, c, g);
+                var actual = VideoImage.Resize(y, c, g, 64, 36);
                 Check(actual.AsSpan().SequenceEqual(Reference(y, c, g)), $"pixel parity {g.W}x{g.H}");
-                var packet = HyperHdrProtocol.CreateImagePacket();
+                var packet = HyperHdrProtocol.CreateImagePacket(64, 36);
                 actual.CopyTo(packet, packet.Length - actual.Length);
                 Check(packet.AsSpan().SequenceEqual(HyperHdrProtocol.Frame(HyperHdrProtocol.EncodeRawImage(actual, 64, 36))),
                     "reused wire packet matches fresh FlatBuffer");
                 if (g.W == 960 && Environment.GetEnvironmentVariable("BENCH") == "1")
                 {
                     foreach (var convert in new Func<byte[], byte[], PlaneGeometry, byte[]>[] {
-                        Reference, (a, b, geometry) => VideoImage.Resize(a, b, geometry) })
+                        (a, b, geometry) => Reference(a, b, geometry), (a, b, geometry) => VideoImage.Resize(a, b, geometry, 64, 36) })
                     {
                         for (int i = 0; i < 50; i++) convert(y, c, g);
                         var clock = System.Diagnostics.Stopwatch.StartNew();
@@ -152,6 +153,27 @@ namespace Service
             var saved = StatusJson.Build(settings.WriteJson);
             Check(!saved.Contains("esp32") && HyperHdrSettings.Parse(saved).Host == "192.168.1.11", "migrate saved target");
             Check(settings.Method == "plane" && settings.Width == 320 && settings.Fps == 30, "legacy capture defaults");
+            Check(settings.OutputWidth == 64 && settings.OutputHeight == 36, "legacy RGB defaults");
+            var geometry = new PlaneGeometry(240, 136, 256, 256);
+            var luma = new byte[256 * 136];
+            var chroma = new byte[256 * 68];
+            random.NextBytes(luma);
+            random.NextBytes(chroma);
+            foreach (int width in new[] { 16, 32, 48, 64, 80, 96, 128, 160, 192, 240 })
+            {
+                var config = HyperHdrSettings.Parse(saved.Replace("\"outputWidth\":64", $"\"outputWidth\":{width}"));
+                int height = width * 9 / 16;
+                Check(config.OutputWidth == width && config.OutputHeight == height && config.Width == 320, "independent output size");
+                var pixels = VideoImage.Resize(luma, chroma, geometry, width, height);
+                Check(pixels.AsSpan().SequenceEqual(Reference(luma, chroma, geometry, width, height)), $"RGB {width}x{height}");
+                var wire = HyperHdrProtocol.CreateImagePacket(width, height);
+                pixels.CopyTo(wire, wire.Length - config.OutputBytes);
+                Check(wire.AsSpan().SequenceEqual(HyperHdrProtocol.Frame(HyperHdrProtocol.EncodeRawImage(pixels, width, height))),
+                    $"wire {width}x{height}");
+            }
+            var invalid = new Target();
+            ServiceCommands.Execute("set-outputs", saved.Replace("\"outputWidth\":64", "\"outputWidth\":0"), invalid);
+            Check(invalid.Settings == null, "reject unsupported output size");
             var tuned = saved.Replace("plane", "screen").Replace("320", "240");
             foreach (int width in new[] { 64, 128, 160, 192, 224 })
             {
@@ -183,15 +205,15 @@ namespace Service
         }
 
         // Per-pixel box filter from the original capture implementation.
-        private static byte[] Reference(byte[] y, byte[] c, PlaneGeometry g)
+        private static byte[] Reference(byte[] y, byte[] c, PlaneGeometry g, int width = 64, int height = 36)
         {
-            var rgb = new byte[6912];
-            for (int row = 0; row < 36; row++)
-            for (int col = 0; col < 64; col++)
+            var rgb = new byte[width * height * 3];
+            for (int row = 0; row < height; row++)
+            for (int col = 0; col < width; col++)
             {
                 int sy = 0, su = 0, sv = 0;
-                int left = col * g.W / 64, right = (col + 1) * g.W / 64;
-                int top = row * g.H / 36, bottom = (row + 1) * g.H / 36;
+                int left = col * g.W / width, right = (col + 1) * g.W / width;
+                int top = row * g.H / height, bottom = (row + 1) * g.H / height;
                 for (int j = top; j < bottom; j++)
                 for (int i = left; i < right; i++)
                 {
@@ -201,7 +223,7 @@ namespace Service
                     sv += c[k + 1];
                 }
                 double n = (bottom - top) * (right - left);
-                Nv12.ToRgb(sy / n, su / n, sv / n, rgb.AsSpan((row * 64 + col) * 3, 3));
+                Nv12.ToRgb(sy / n, su / n, sv / n, rgb.AsSpan((row * width + col) * 3, 3));
             }
             return rgb;
         }
@@ -309,7 +331,7 @@ namespace Service
         {
             Directory.CreateDirectory(dir);
             File.WriteAllBytes(Path.Combine(dir, "register.bin"), HyperHdrProtocol.EncodeRegister("Tizen Ambilight", 150));
-            var rgb = VideoImage.Resize(new byte[4096], new byte[2048], new PlaneGeometry(64, 64, 64, 64));
+            var rgb = VideoImage.Resize(new byte[4096], new byte[2048], new PlaneGeometry(64, 64, 64, 64), 64, 36);
             File.WriteAllBytes(Path.Combine(dir, "image.bin"), HyperHdrProtocol.EncodeRawImage(rgb, 64, 36));
             Console.WriteLine($"wrote {dir}/register.bin and {dir}/image.bin");
         }
@@ -326,7 +348,8 @@ namespace Service
             {
                 var rgb = new byte[64 * 36 * 3];
                 for (int k = 0; k < rgb.Length; k += 3) { rgb[k] = (byte)(i * 6); rgb[k + 1] = 80; rgb[k + 2] = (byte)(255 - i * 6); }
-                output.Offer(rgb);
+                rgb.AsSpan().CopyTo(output.Pixels);
+                output.Publish();
                 Thread.Sleep(140);
             }
 
@@ -383,7 +406,8 @@ namespace Service
             while (Environment.TickCount64 < deadline)
             {
                 if (condition()) return true;
-                output.Offer(rgb);
+                rgb.AsSpan().CopyTo(output.Pixels);
+                output.Publish();
                 Thread.Sleep(140);
             }
             return condition();

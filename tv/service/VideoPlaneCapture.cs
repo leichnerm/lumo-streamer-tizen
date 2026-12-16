@@ -14,6 +14,13 @@ namespace Service
         ReadOnlySpan<byte> C { get; }
     }
 
+    interface IFrameSink
+    {
+        // Writable until Publish transfers ownership to the sender.
+        Span<byte> Pixels { get; }
+        void Publish();
+    }
+
     static class VideoPlaneCapture
     {
         public const int NoPicture = -1, Protected = -4, NotImplemented = -95;
@@ -21,6 +28,7 @@ namespace Service
         public sealed class Timing
         {
             public int Width = 320, Height = 180;
+            public int OutputWidth = 64, OutputHeight = 36;
             public int FrameMs = 33;       // target ~30 fps including capture and conversion
             public int IdleMs = 300;       // poll while there is no picture
             public int BlankAfterMs = 700; // without a frame for this long send black
@@ -33,6 +41,7 @@ namespace Service
             result = "нет видео";
             if (source == null) return double.PositiveInfinity;
             int w = 0, h = 0, valid = 0;
+            var scratch = new byte[timing.OutputWidth * timing.OutputHeight * 3];
             long start = System.Diagnostics.Stopwatch.GetTimestamp();
             for (int i = 0; i < 6 && !token.IsCancellationRequested; i++)
             {
@@ -48,7 +57,7 @@ namespace Service
                     result = "формат недоступен";
                     return double.PositiveInfinity;
                 }
-                VideoImage.Resize(source.Y, source.C, g);
+                VideoImage.ResizeInto(source.Y, source.C, g, timing.OutputWidth, timing.OutputHeight, scratch);
                 valid++;
             }
             if (valid < 4) return double.PositiveInfinity;
@@ -58,13 +67,12 @@ namespace Service
             return ms;
         }
 
-        public static bool Run(IVideoPlaneSource source, Action<byte[]> onFrame,
+        public static bool Run(IVideoPlaneSource source, IFrameSink sink,
             Action<string, string> log, CaptureStatus status, CancellationToken token, Timing timing = null)
         {
             timing ??= new Timing();
             int lastW = 0, lastH = 0;
             int errors = 0, lastRc = 0;
-            var black = new byte[VideoImage.Bytes];
             long lastPictureTicks = Environment.TickCount64;
             int misses = 0;
 
@@ -87,9 +95,9 @@ namespace Service
                     errors = 0;
                     lastPictureTicks = Environment.TickCount64;
                     misses = 0;
-                    var rgb = VideoImage.Resize(source.Y, source.C, g);
+                    VideoImage.ResizeInto(source.Y, source.C, g, timing.OutputWidth, timing.OutputHeight, sink.Pixels);
                     status.Frame(g, callMs, (int)(Environment.TickCount64 - lastPictureTicks));
-                    onFrame(rgb);
+                    sink.Publish();
                     Wait(token, timing.FrameMs - (int)(Environment.TickCount64 - start));
                     continue;
                 }
@@ -118,7 +126,8 @@ namespace Service
                 if (Environment.TickCount64 - lastPictureTicks >= timing.BlankAfterMs)
                 {
                     status.NoVideo(rc == Protected);
-                    onFrame(black);
+                    sink.Pixels.Clear();
+                    sink.Publish();
                 }
                 // Short gaps during playback should cost a frame, not 300 ms.
                 int interval = misses <= 3 && rc != Protected ? Math.Max(16, timing.FrameMs) : timing.IdleMs;

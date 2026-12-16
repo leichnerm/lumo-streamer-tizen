@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { Field } from './Field';
 import type { ServiceApi, ServiceLink, Tuning } from './data/api';
 
-const defaults: Tuning = { method: 'plane', width: 320, fps: 30, idleMs: 300, blankMs: 700 };
+const defaults: Tuning = { method: 'auto', width: 240, outputWidth: 240, fps: 0, idleMs: 300, blankMs: 700 };
 const methods = { plane: 'Video Plane', screen: 'Capture Screen', auto: 'Авто' };
 const options: { id: keyof Tuning; label: string; values: (string | number)[]; hint: string }[] = [
   { id: 'method', label: 'Метод', values: ['plane', 'screen', 'auto'], hint: 'Авто сравнивает два метода при запуске' },
   { id: 'width', label: 'Запрос', values: [240, 320, 480, 960], hint: 'Телевизор может вернуть другой размер' },
+  { id: 'outputWidth', label: 'Вывод в HyperHDR', values: [16, 32, 48, 64, 80, 96, 128, 160, 192, 240], hint: 'Размер RGB-кадра после захвата' },
   { id: 'fps', label: 'Лимит FPS', values: [0, 5, 10, 12, 15, 20, 24, 25, 30, 50, 60], hint: 'Верхний предел частоты захвата' },
   { id: 'idleMs', label: 'Опрос без видео', values: [50, 100, 200, 300, 500, 1000], hint: 'Интервал после серии пропусков' },
   { id: 'blankMs', label: 'Чёрный кадр', values: [0, 200, 500, 700, 1000, 2000, 5000], hint: 'Задержка при потере видео' },
@@ -15,6 +16,7 @@ function display(t: Tuning, id: keyof Tuning) {
   switch (id) {
     case 'method': return methods[t.method];
     case 'width': return t.width + ' × ' + (t.width === 240 ? 136 : t.width * 9 / 16);
+    case 'outputWidth': return t.outputWidth + ' × ' + t.outputWidth * 9 / 16;
     case 'fps': return t.fps || 'Без лимита';
     default: return t[id] + ' мс';
   }
@@ -43,6 +45,7 @@ export function App({ service }: { service?: ServiceApi }) {
   const status = link.kind === 'up' ? link.status : null;
   const connection = status?.hyperhdr;
   const capture = status?.capture;
+  const activeWidth = status?.outputs.hyperhdr.outputWidth ?? defaults.outputWidth;
   const paused = capture?.state === 'paused';
 
   useEffect(() => {
@@ -51,8 +54,8 @@ export function App({ service }: { service?: ServiceApi }) {
       setLink(next);
       if (next.kind === 'up' && !initialized.current) {
         const h = next.status.outputs.hyperhdr;
-        const { method, width, fps, idleMs, blankMs } = h;
-        if (method) setTuning({ method, width, fps, idleMs, blankMs });
+        const { method, width, outputWidth, fps, idleMs, blankMs } = h;
+        if (method) setTuning({ method, width, outputWidth, fps, idleMs, blankMs });
         setDraft({ host: h.host, port: String(h.port), priority: String(h.priority) });
         initialized.current = true;
       }
@@ -148,13 +151,13 @@ export function App({ service }: { service?: ServiceApi }) {
 
   return <main>
     <section>
-      <small>TIZEN  /  ВИДЕОЗАХВАТ  1.4.8</small>
+      <small>TIZEN  /  ВИДЕОЗАХВАТ  1.4.18</small>
       <h1>HyperHDR</h1>
       <h2>{!service ? 'Предпросмотр' : !status ? 'Ожидание службы' : !connection ? 'Не настроено'
         : connection.connected ? connection.replies ? 'Подключено' : 'Ожидание ответа' : 'Подключение…'}</h2>
       <p>{connection && capture ? states[capture.state] : 'Укажите адрес сервера HyperHDR'}</p>
       <strong>{capture?.fps ?? 0} FPS</strong>
-      <p>64 × 36  ·  RGB  ·  FlatBuffers</p>
+      <p>{activeWidth} × {activeWidth * 9 / 16}  ·  RGB  ·  FlatBuffers</p>
       {capture?.method && <p>Метод · {capture.method}{capture.code ? ' · код ' + capture.code : ''}</p>}
       {capture?.comparison && <p>{capture.comparison}</p>}
       {capture && <p>Запрос {capture.requestWidth}×{capture.requestHeight} · Получено {capture.width ? capture.width + '×' + capture.height : '—'}</p>}

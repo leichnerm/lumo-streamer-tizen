@@ -13,6 +13,9 @@ namespace Service
         public string Method { get; private set; } = "plane";
         public int Width { get; private set; } = 320;
         public int Height { get; private set; } = 180;
+        public int OutputWidth { get; private set; } = 64;
+        public int OutputHeight => OutputWidth * 9 / 16;
+        public int OutputBytes => OutputWidth * OutputHeight * 3;
         public int Fps { get; private set; } = 30;
         public int IdleMs { get; private set; } = 300;
         public int BlankMs { get; private set; } = 700;
@@ -47,6 +50,12 @@ namespace Service
             if (settings.Port < 1 || settings.Port > 65535) throw new FormatException("Порт от 1 до 65535");
             if (settings.Priority < HyperHdrProtocol.MinPriority || settings.Priority > HyperHdrProtocol.MaxPriority)
                 throw new FormatException("Приоритет от 50 до 250");
+            if (h.TryGetProperty("outputWidth", out var outputWidth))
+            {
+                settings.OutputWidth = outputWidth.GetInt32();
+                if (settings.OutputWidth is not (16 or 32 or 48 or 64 or 80 or 96 or 128 or 160 or 192 or 240))
+                    throw new FormatException("Разрешение вывода в HyperHDR");
+            }
             if (h.TryGetProperty("method", out var method))
             {
                 settings.Method = method.GetString();
@@ -77,6 +86,7 @@ namespace Service
             w.WriteNumber("priority", Priority);
             w.WriteString("method", Method);
             w.WriteNumber("width", Width);
+            w.WriteNumber("outputWidth", OutputWidth);
             w.WriteNumber("fps", Fps);
             w.WriteNumber("idleMs", IdleMs);
             w.WriteNumber("blankMs", BlankMs);

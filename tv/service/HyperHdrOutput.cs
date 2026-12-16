@@ -6,9 +6,50 @@ using static System.FormattableString;
 
 namespace Service
 {
+    // A single producer writes directly into the RGB suffix of a framed packet.
+    // The consumer holds its packet through the entire socket write, even on a
+    // slow connection. Only the middle slot can be replaced by a newer frame.
+    sealed class ImageMailbox
+    {
+        private readonly int _offset;
+        private readonly object _gate = new object();
+        private byte[] _writing, _pending, _sending;
+        private bool _ready;
+
+        public ImageMailbox(int width, int height)
+        {
+            _writing = HyperHdrProtocol.CreateImagePacket(width, height);
+            _pending = (byte[])_writing.Clone();
+            _sending = (byte[])_writing.Clone();
+            _offset = _writing.Length - width * height * 3;
+        }
+
+        public Span<byte> Pixels => _writing.AsSpan(_offset);
+
+        public void Publish()
+        {
+            lock (_gate)
+            {
+                (_writing, _pending) = (_pending, _writing);
+                _ready = true;
+            }
+        }
+
+        public byte[] Take()
+        {
+            lock (_gate)
+            {
+                if (!_ready) return null;
+                (_sending, _pending) = (_pending, _sending);
+                _ready = false;
+                return _sending;
+            }
+        }
+    }
+
     // Streams frames to a HyperHDR server as images over its FlatBuffers TCP input.
     //
-    // Threading: Offer() only swaps the newest frame into a one-slot mailbox and never
+    // Threading: Publish() only swaps the newest frame into a one-slot mailbox and never
     // blocks, so a slow or dead server cannot stall capture. A sender thread connects,
     // registers and sends; a reader thread per connection consumes HyperHDR's
     // replies (it answers every message, and unread replies would pile up on the server).
@@ -17,7 +58,7 @@ namespace Service
     // (e.g. the HyperHDR host lost power and TCP would keep "sending" into the kernel buffer
     // for minutes). Reconnects back off 1 s → 2 s → 4 s → 5 s (cap) and reset once a reply
     // arrives. Closing the socket is enough to release our priority in HyperHDR.
-    sealed class HyperHdrOutput : IDisposable
+    sealed class HyperHdrOutput : IDisposable, IFrameSink
     {
         private const int ConnectTimeoutMs = 3000;
         private const int SendTimeoutMs = 2000;
@@ -31,7 +72,7 @@ namespace Service
         private readonly CancellationTokenSource _cts = new CancellationTokenSource();
         private Thread _sender;
 
-        private byte[] _pending;          // mailbox, swapped atomically
+        private readonly ImageMailbox _images;
         private Socket _socket;              // owned by the sender thread
         private int _generation;             // bumps on every (re)connect; stale readers ignore themselves
         private long _sent, _replied;        // messages awaiting a reply = _sent - _replied
@@ -51,6 +92,7 @@ namespace Service
         public HyperHdrOutput(HyperHdrSettings settings, Action<string, string> log)
         {
             _settings = settings;
+            _images = new ImageMailbox(settings.OutputWidth, settings.OutputHeight);
             _log = log;
         }
 
@@ -79,10 +121,11 @@ namespace Service
             _sender.Start();
         }
 
-        // Takes ownership of a packed RGB frame.
-        public void Offer(byte[] frame)
+        public Span<byte> Pixels => _images.Pixels;
+
+        public void Publish()
         {
-            Interlocked.Exchange(ref _pending, frame);
+            _images.Publish();
             _wake.Set();
         }
 
@@ -93,17 +136,21 @@ namespace Service
             _wake.Set();
         }
 
-        public void Dispose()
+        public void Stop()
         {
             _cts.Cancel();
             _wake.Set();
+        }
+
+        public void Dispose()
+        {
+            Stop();
             _sender?.Join(ConnectTimeoutMs + 1000);
             CloseSocket();
         }
 
         private void SenderLoop()
         {
-            var packet = HyperHdrProtocol.CreateImagePacket();
             var token = _cts.Token;
             var wakeOrStop = new[] { _wake, token.WaitHandle };
             while (!token.IsCancellationRequested)
@@ -131,11 +178,8 @@ namespace Service
                     if (reason != null) { Drop(reason); continue; }
                     if (stale) { Drop(Invariant($"no reply for {LivenessMs} ms")); continue; }
 
-                    var frame = Interlocked.Exchange(ref _pending, null);
-                    if (frame == null) continue;
-
-                    frame.CopyTo(packet, packet.Length - VideoImage.Bytes);
-                    Send(packet);
+                    var packet = _images.Take();
+                    if (packet != null) Send(packet);
                 }
                 catch (Exception ex)
                 {
@@ -179,7 +223,7 @@ namespace Service
             new Thread(() => ReaderLoop(socket, generation)) { IsBackground = true, Name = "HyperHDR reader" }.Start();
 
             Send(HyperHdrProtocol.Frame(HyperHdrProtocol.EncodeRegister(_settings.Origin, _settings.Priority)));
-            _log("HyperHdrConnected", Invariant($"{Endpoint} priority={_settings.Priority} image={VideoImage.Width}x{VideoImage.Height}"));
+            _log("HyperHdrConnected", Invariant($"{Endpoint} priority={_settings.Priority} image={_settings.OutputWidth}x{_settings.OutputHeight}"));
         }
 
         private void Send(byte[] message)
@@ -202,6 +246,7 @@ namespace Service
         private void ReaderLoop(Socket socket, int generation)
         {
             var prefix = new byte[4];
+            byte[] body = null;
             try
             {
                 while (true)
@@ -209,7 +254,7 @@ namespace Service
                     ReadExactly(socket, prefix);
                     int length = HyperHdrProtocol.ReadLength(prefix);
                     if (length <= 0 || length > MaxReplyBytes) throw new InvalidOperationException(Invariant($"bad reply length {length}"));
-                    var body = new byte[length];
+                    if (body == null || body.Length != length) body = new byte[length];
                     ReadExactly(socket, body);
 
                     var reply = HyperHdrProtocol.DecodeReply(body);

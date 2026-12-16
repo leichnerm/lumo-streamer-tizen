@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 
 namespace Service
 {
@@ -45,6 +46,47 @@ namespace Service
             rgb[0] = Byte(c + 1.596 * e);
             rgb[1] = Byte(c - 0.392 * d - 0.813 * e);
             rgb[2] = Byte(c + 2.017 * d);
+        }
+
+        // R and B each depend on just two bytes. Generate their exact values
+        // once, including the dark-pixel correction and rounding in ToRgb.
+        private static class Channels
+        {
+            public static readonly byte[] Red = new byte[65536], Blue = new byte[65536];
+
+            static Channels()
+            {
+                Span<byte> pixel = stackalloc byte[3];
+                for (int y = 0; y < 256; y++)
+                    for (int chroma = 0; chroma < 256; chroma++)
+                    {
+                        ToRgb(y, chroma, chroma, pixel);
+                        Red[(y << 8) | chroma] = pixel[0];
+                        Blue[(y << 8) | chroma] = pixel[2];
+                    }
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static void WritePixel(int y, int u, int v, Span<byte> rgb, int offset)
+        {
+            int luma = y << 8;
+            rgb[offset] = Channels.Red[luma | (v + 128)];
+            rgb[offset + 2] = Channels.Blue[luma | (u + 128)];
+
+            // Green uses both chroma components. Keep the coefficients in
+            // thousandths and the dark correction in units of 1/24 squared.
+            int c = y - 16;
+            int fade = c >= 24 ? 576 : c <= 0 ? 0 : c * c;
+            int green = (1164 * c + 500) * 576 - (392 * u + 813 * v) * fade;
+            int g = green / 576000;
+            if (green == g * 576000)
+            {
+                // Floating-point evaluation can round ties in either direction.
+                ToRgb(y, u + 128, v + 128, rgb.Slice(offset, 3));
+                return;
+            }
+            rgb[offset + 1] = (byte)(g < 0 ? 0 : g > 255 ? 255 : g);
         }
 
         private static byte Byte(double x) => (byte)Math.Max(0, Math.Min(255, Math.Round(x)));

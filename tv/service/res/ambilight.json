@@ -1,3 +1,4 @@
 {
-  "hyperhdr": { "enabled": false, "host": "", "port": 19400, "priority": 150 }
+  "hyperhdr": { "enabled": false, "host": "", "port": 19400, "priority": 150,
+    "method": "auto", "width": 240, "outputWidth": 240, "fps": 0, "idleMs": 300, "blankMs": 700 }
 }

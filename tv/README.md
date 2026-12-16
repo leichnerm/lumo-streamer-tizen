@@ -6,19 +6,21 @@ pages and restarts capture unless paused. The reset button restores the original
 capture defaults in the form. Apply to confirm. Back closes the capture page,
 then exits the launcher. Streaming continues in the background.
 
-* Video Plane is the default (320×180 request, 30 FPS, 300 ms idle poll,
-  700 ms until black). The TV may return 960×540 regardless of the request.
+* New installations and the reset button use Авто, a 240×136 request,
+  240×135 RGB output, no FPS limit, a 300 ms idle poll and 700 ms until black.
+  Existing saved choices take precedence. Video Plane may return 960×540
+  regardless of the request.
 * Capture Screen uses the ARM32 Tizen 6.0 interface described in
   [HyperTizen #2](https://github.com/lowryn/HyperTizen/pull/2) and
   [upstream #55](https://github.com/exzos28/tizen-os-ambilight/pull/55).
-  On QE50LS03AAUXCE start at 240×136. This gave 10–12 FPS with the full
-  picture. Smaller requests cropped 4K video. Saved settings below the
+  On QE50LS03AAUXCE select Capture Screen at 240×136 to skip the startup
+  comparison. A 240×135 output uses the optimized NV12 conversion path. Smaller requests cropped 4K video. Saved settings below the
   minimum migrate to 240×136 without changing the server or capture method.
   This private interface can fail or crash on incompatible firmware.
 * Авто compares up to six sequential reads per method, including conversion time,
   and selects the faster valid source. Repeat by applying again or resuming.
   Compare on the same video. Menu capture may differ from playback.
-* Request sizes are 240×136, 320×180, 480×270 and 960×540. HyperHDR always receives 64×36 RGB.
+* Request sizes are 240×136, 320×180, 480×270 and 960×540. HyperHDR output is independently selectable from 16×9 to 240×135 RGB.
   Без лимита removes the sleep between successful frames and can increase CPU load.
   The panel retains the last measurement while video is unavailable. FPS counts
   successful captures, excluding black fallback frames. DRM can block capture.
