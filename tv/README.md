@@ -25,6 +25,23 @@ then exits the launcher. Streaming continues in the background.
   The panel retains the last measurement while video is unavailable. FPS counts
   successful captures, excluding black fallback frames. DRM can block capture.
 
+## Original NV12 output (experimental, 1.4.19)
+
+On **Захват**, select **Вывод в HyperHDR** and move right from 240×135
+to **Оригинал (NV12)**. Choose **Применить и сохранить**. Existing profiles
+remain on RGB until you select NV12. Selecting any RGB size switches back.
+
+The service sends the actual capture dimensions. For a 240×136 capture,
+the two planes contain 32,640 bytes of Y and 16,320 bytes of interleaved UV.
+The service removes row padding without scaling or RGB conversion. Video
+Plane can return 960×540 even for a small request. Check the received size
+on the status panel if traffic increases.
+
+The receiver must support [NV12Image](https://github.com/awawa-dev/HyperHDR/blob/v22.0.0.0/include/flatbuffers/parser/hyperhdr_request.fbs).
+HyperHDR handles the color conversion. Check its LUT and NV12 scaling
+settings if colors or preview size differ. Use RGB if the server only
+accepts RawImage.
+
 ## Build for Apps2Samsung
 
 From the repository root, run `npm run wgt`. The output is

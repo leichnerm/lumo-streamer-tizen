@@ -4,6 +4,7 @@ export interface Tuning {
   method: 'plane' | 'screen' | 'auto';
   width: number;
   outputWidth: number;
+  nv12: boolean;
   fps: number;
   idleMs: number;
   blankMs: number;

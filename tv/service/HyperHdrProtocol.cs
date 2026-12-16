@@ -47,6 +47,36 @@ namespace Service
         public static byte[] CreateImagePacket(int width, int height) =>
             Frame(EncodeRawImage(new byte[width * height * 3], width, height));
 
+        // Vector offsets count backwards from the end of the finished buffer.
+        // Skip their length words and keep the offsets for all three packet copies.
+        public static byte[] CreateNv12Packet(int width, int height, out int yOffset, out int uvOffset)
+        {
+            int size = checked(width * height);
+            var b = new FlatBufferBuilder(size + size / 2 + 160);
+            var zeros = new byte[size];
+            b.StartVector(1, size, 1);
+            b.Add(zeros);
+            var y = b.EndVector();
+            b.StartVector(1, size / 2, 1);
+            b.Add(new byte[size / 2]);
+            var uv = b.EndVector();
+            b.StartTable(6);
+            b.AddOffset(0, y.Value, 0);
+            b.AddOffset(1, uv.Value, 0);
+            b.AddInt(2, width, 0);
+            b.AddInt(3, height, 0);
+            b.AddInt(4, width, 0);
+            b.AddInt(5, width, 0);
+            int planes = b.EndTable();
+            b.StartTable(3);
+            b.AddByte(0, 2, 0); // ImageType.NV12Image
+            b.AddOffset(1, planes, 0);
+            var packet = Frame(FinishRequest(b, CommandImage, b.EndTable()));
+            yOffset = packet.Length - y.Value + sizeof(int);
+            uvOffset = packet.Length - uv.Value + sizeof(int);
+            return packet;
+        }
+
         public static byte[] EncodeRawImage(byte[] rgb, int width, int height)
         {
             if (rgb.Length != width * height * 3) throw new ArgumentException("rgb size must be width*height*3");

@@ -56,7 +56,7 @@ namespace Service
             var settings = output.Settings;
             var timing = new VideoPlaneCapture.Timing {
                 Width = settings.Width, Height = settings.Height,
-                OutputWidth = settings.OutputWidth, OutputHeight = settings.OutputHeight,
+                Nv12Output = settings.Nv12Output, OutputWidth = settings.OutputWidth, OutputHeight = settings.OutputHeight,
                 FrameMs = settings.Fps == 0 ? 0 : (int)Math.Round(1000.0 / settings.Fps),
                 IdleMs = settings.IdleMs, BlankAfterMs = settings.BlankMs
             };

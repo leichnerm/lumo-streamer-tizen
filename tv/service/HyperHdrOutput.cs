@@ -6,25 +6,55 @@ using static System.FormattableString;
 
 namespace Service
 {
-    // A single producer writes directly into the RGB suffix of a framed packet.
+    // A single producer writes directly into the pixel vectors of a framed packet.
     // The consumer holds its packet through the entire socket write, even on a
     // slow connection. Only the middle slot can be replaced by a newer frame.
     sealed class ImageMailbox
     {
-        private readonly int _offset;
+        private readonly int _offset, _uvOffset;
+        public readonly int Width, Height;
         private readonly object _gate = new object();
         private byte[] _writing, _pending, _sending;
         private bool _ready;
 
-        public ImageMailbox(int width, int height)
+        public ImageMailbox(int width, int height, bool nv12 = false)
         {
-            _writing = HyperHdrProtocol.CreateImagePacket(width, height);
+            Width = width;
+            Height = height;
+            if (nv12)
+                _writing = HyperHdrProtocol.CreateNv12Packet(width, height, out _offset, out _uvOffset);
+            else
+            {
+                _writing = HyperHdrProtocol.CreateImagePacket(width, height);
+                _offset = _writing.Length - width * height * 3;
+            }
             _pending = (byte[])_writing.Clone();
             _sending = (byte[])_writing.Clone();
-            _offset = _writing.Length - width * height * 3;
         }
 
         public Span<byte> Pixels => _writing.AsSpan(_offset);
+
+        public void WriteNv12(ReadOnlySpan<byte> y, ReadOnlySpan<byte> uv, PlaneGeometry g)
+        {
+            if (_uvOffset == 0 || Width != g.W || Height != g.H) throw new ArgumentException("NV12 geometry");
+            CopyPlane(y, g.YPitch, _offset, Height);
+            CopyPlane(uv, g.CPitch, _uvOffset, Height / 2);
+        }
+
+        private void CopyPlane(ReadOnlySpan<byte> data, int pitch, int offset, int rows)
+        {
+            var target = _writing.AsSpan(offset, Width * rows);
+            if (pitch == Width) data.Slice(0, target.Length).CopyTo(target);
+            else for (int row = 0; row < rows; row++)
+                data.Slice(row * pitch, Width).CopyTo(target.Slice(row * Width, Width));
+        }
+
+        public void Black()
+        {
+            if (_uvOffset == 0) { Pixels.Clear(); return; }
+            _writing.AsSpan(_offset, Width * Height).Fill(16);
+            _writing.AsSpan(_uvOffset, Width * Height / 2).Fill(128);
+        }
 
         public void Publish()
         {
@@ -72,7 +102,7 @@ namespace Service
         private readonly CancellationTokenSource _cts = new CancellationTokenSource();
         private Thread _sender;
 
-        private readonly ImageMailbox _images;
+        private volatile ImageMailbox _images;
         private Socket _socket;              // owned by the sender thread
         private int _generation;             // bumps on every (re)connect; stale readers ignore themselves
         private long _sent, _replied;        // messages awaiting a reply = _sent - _replied
@@ -92,7 +122,7 @@ namespace Service
         public HyperHdrOutput(HyperHdrSettings settings, Action<string, string> log)
         {
             _settings = settings;
-            _images = new ImageMailbox(settings.OutputWidth, settings.OutputHeight);
+            if (!settings.Nv12Output) _images = new ImageMailbox(settings.OutputWidth, settings.OutputHeight);
             _log = log;
         }
 
@@ -122,6 +152,21 @@ namespace Service
         }
 
         public Span<byte> Pixels => _images.Pixels;
+
+        // Only the capture thread replaces the mailbox. A send in progress
+        // keeps its previous packet alive even when the TV changes resolution.
+        public void WriteNv12(ReadOnlySpan<byte> y, ReadOnlySpan<byte> uv, PlaneGeometry g)
+        {
+            if (_images == null || _images.Width != g.W || _images.Height != g.H)
+                _images = new ImageMailbox(g.W, g.H, true);
+            _images.WriteNv12(y, uv, g);
+        }
+
+        public void Black()
+        {
+            if (_images == null) _images = new ImageMailbox(_settings.Width, _settings.Height, true);
+            _images.Black();
+        }
 
         public void Publish()
         {
@@ -178,7 +223,7 @@ namespace Service
                     if (reason != null) { Drop(reason); continue; }
                     if (stale) { Drop(Invariant($"no reply for {LivenessMs} ms")); continue; }
 
-                    var packet = _images.Take();
+                    var packet = _images?.Take();
                     if (packet != null) Send(packet);
                 }
                 catch (Exception ex)
@@ -223,7 +268,7 @@ namespace Service
             new Thread(() => ReaderLoop(socket, generation)) { IsBackground = true, Name = "HyperHDR reader" }.Start();
 
             Send(HyperHdrProtocol.Frame(HyperHdrProtocol.EncodeRegister(_settings.Origin, _settings.Priority)));
-            _log("HyperHdrConnected", Invariant($"{Endpoint} priority={_settings.Priority} image={_settings.OutputWidth}x{_settings.OutputHeight}"));
+            _log("HyperHdrConnected", Invariant($"{Endpoint} priority={_settings.Priority} format={(_settings.Nv12Output ? "NV12" : "RGB")}"));
         }
 
         private void Send(byte[] message)

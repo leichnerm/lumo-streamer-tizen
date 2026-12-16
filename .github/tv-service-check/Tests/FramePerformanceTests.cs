@@ -8,13 +8,14 @@ namespace Service
 {
     static partial class Program
     {
-        private static void PacketStreamTest()
+        private static void PacketStreamTest(bool nv12 = false)
         {
             using var server = new TcpListener(IPAddress.Loopback, 0);
             server.Start();
             int port = ((IPEndPoint)server.LocalEndpoint).Port;
             var settings = HyperHdrSettings.Parse(@"{""hyperhdr"":{""host"":""127.0.0.1"",""port"":" + port +
-                @",""priority"":150,""enabled"":true,""outputWidth"":240}}");
+                @",""priority"":150,""enabled"":true,""outputWidth"":240,""nv12"":" + (nv12 ? "true" : "false") + "}}");
+            Check(HyperHdrSettings.Parse(StatusJson.Build(settings.WriteJson)).Nv12Output == nv12, "output format round trip");
             using var output = new HyperHdrOutput(settings, (name, message) => { });
             output.Start();
             var connection = server.AcceptTcpClientAsync();
@@ -35,6 +36,36 @@ namespace Service
                 stream.Write(reply);
             }
             Receive(HyperHdrProtocol.Frame(HyperHdrProtocol.EncodeRegister(settings.Origin, settings.Priority)));
+            if (nv12)
+            {
+                foreach (var size in new[] { (240,136), (960,540), (240,136) })
+                {
+                    using var cts = new System.Threading.CancellationTokenSource();
+                    var source = new FakePlane(new[] { 0 }, size, cts, 1);
+                    VideoPlaneCapture.Run(source, output, (_, _) => { }, new CaptureStatus(), cts.Token,
+                        new VideoPlaneCapture.Timing { Nv12Output = true, FrameMs = 0 });
+                    int bytes = size.Item1 * size.Item2;
+                    VerifyNv12(ReceiveImage(), size.Item1, size.Item2,
+                        source.Y.Slice(0,bytes).ToArray(), source.C.Slice(0,bytes / 2).ToArray());
+                }
+                output.Black();
+                output.Publish();
+                byte[] black = new byte[240*136], neutral = new byte[240*68];
+                Array.Fill(black,(byte)16);
+                Array.Fill(neutral,(byte)128);
+                VerifyNv12(ReceiveImage(), 240, 136, black, neutral);
+                Check(WaitFor(() => output.RepliesReceived == 5), "NV12 loopback replies received");
+                return;
+            }
+            byte[] ReceiveImage()
+            {
+                var prefix = new byte[4];
+                stream.ReadExactly(prefix);
+                var body = new byte[HyperHdrProtocol.ReadLength(prefix)];
+                stream.ReadExactly(body);
+                stream.Write(reply);
+                return body;
+            }
             foreach (byte value in new byte[] { 1, 200, 15, 255, 0 })
             {
                 output.Pixels.Fill(value);
@@ -45,15 +76,43 @@ namespace Service
             Check(WaitFor(() => output.RepliesReceived == 6), "all loopback replies received");
         }
 
+        private static void VerifyNv12(byte[] body, int w, int h, byte[] y, byte[] uv)
+        {
+            var (type, image) = ReadRequest(body);
+            var data = new Table(image.__indirect(image.bb_pos + image.__offset(6)), image.bb);
+            int Field(int offset) => data.bb.GetInt(data.bb_pos + data.__offset(offset));
+            Check(type == 2 && image.bb.Get(image.bb_pos + image.__offset(4)) == 2 &&
+                Field(8) == w && Field(10) == h && Field(12) == w && Field(14) == w &&
+                y.AsSpan().SequenceEqual(data.__vector_as_array<byte>(4)) &&
+                uv.AsSpan().SequenceEqual(data.__vector_as_array<byte>(6)), $"NV12 {w}x{h} dimensions, strides and planes");
+        }
+
         private static void FramePerformanceTests()
         {
             PacketStreamTest();
+            PacketStreamTest(true);
             var random = new Random(87);
             var g = new PlaneGeometry(240, 136, 248, 256);
             var y = new byte[g.YPitch * g.H];
             var uv = new byte[g.CPitch * g.H / 2];
             random.NextBytes(y);
             random.NextBytes(uv);
+            var nv = new ImageMailbox(240, 136, true);
+            void Pack() { nv.WriteNv12(y, uv, g); nv.Publish(); }
+            Pack();
+            var sample = nv.Take();
+            byte[] Tight(byte[] src, int pitch)
+            {
+                var bytes = new byte[src.Length / pitch * 240];
+                for (int i = 0; i < src.Length / pitch; i++) Array.Copy(src, i*pitch, bytes, i*240, 240);
+                return bytes;
+            }
+            VerifyNv12(sample[4..], 240, 136, Tight(y, g.YPitch), Tight(uv, g.CPitch));
+            System.IO.Directory.CreateDirectory("out");
+            System.IO.File.WriteAllBytes("out/nv12.bin", sample[4..]);
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            for (int n = 0; n < 100; n++) { Pack(); nv.Take(); }
+            Check(GC.GetAllocatedBytesForCurrentThread() == start, "NV12 packing allocates zero bytes after warmup");
             var box = new ImageMailbox(240, 135);
             var reference = Reference(y, uv, g, 240, 135);
             VideoImage.ResizeInto(y, uv, g, 240, 135, box.Pixels);

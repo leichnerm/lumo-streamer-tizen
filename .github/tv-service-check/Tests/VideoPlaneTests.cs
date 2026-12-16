@@ -108,6 +108,8 @@ namespace Service
             public readonly List<byte[]> Frames = new List<byte[]>();
             public TestSink(VideoPlaneCapture.Timing t) => _pixels = new byte[t.OutputWidth * t.OutputHeight * 3];
             public Span<byte> Pixels => _pixels;
+            public void WriteNv12(ReadOnlySpan<byte> y, ReadOnlySpan<byte> uv, PlaneGeometry g) => throw new NotSupportedException();
+            public void Black() => Pixels.Clear();
             public void Publish() => Frames.Add(Pixels.ToArray());
         }
 
