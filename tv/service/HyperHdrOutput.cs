@@ -103,6 +103,7 @@ namespace Service
 
         private void SenderLoop()
         {
+            var packet = HyperHdrProtocol.CreateImagePacket();
             var token = _cts.Token;
             var wakeOrStop = new[] { _wake, token.WaitHandle };
             while (!token.IsCancellationRequested)
@@ -133,7 +134,8 @@ namespace Service
                     var frame = Interlocked.Exchange(ref _pending, null);
                     if (frame == null) continue;
 
-                    Send(HyperHdrProtocol.EncodeRawImage(frame, _settings.ImageWidth, _settings.ImageHeight));
+                    frame.CopyTo(packet, packet.Length - VideoImage.Bytes);
+                    Send(packet);
                 }
                 catch (Exception ex)
                 {
@@ -176,8 +178,8 @@ namespace Service
             }
             new Thread(() => ReaderLoop(socket, generation)) { IsBackground = true, Name = "HyperHDR reader" }.Start();
 
-            Send(HyperHdrProtocol.EncodeRegister(_settings.Origin, _settings.Priority));
-            _log("HyperHdrConnected", Invariant($"{Endpoint} priority={_settings.Priority} image={_settings.ImageWidth}x{_settings.ImageHeight}"));
+            Send(HyperHdrProtocol.Frame(HyperHdrProtocol.EncodeRegister(_settings.Origin, _settings.Priority)));
+            _log("HyperHdrConnected", Invariant($"{Endpoint} priority={_settings.Priority} image={VideoImage.Width}x{VideoImage.Height}"));
         }
 
         private void Send(byte[] message)
@@ -188,7 +190,13 @@ namespace Service
                 if (_sent == _replied) _waitingSinceTicks = Environment.TickCount64;   // first unanswered message starts the clock
                 _sent++;
             }
-            socket.Send(HyperHdrProtocol.Frame(message));
+            int offset = 0;
+            while (offset < message.Length)
+            {
+                int n = socket.Send(message, offset, message.Length - offset, SocketFlags.None);
+                if (n == 0) throw new SocketException((int)SocketError.ConnectionReset);
+                offset += n;
+            }
         }
 
         private void ReaderLoop(Socket socket, int generation)

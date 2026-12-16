@@ -1,24 +1,3 @@
-// Output settings for the TV service. Bundled into the package — edit, then rebuild
-// and reinstall. Comments and trailing commas are allowed.
-// Reference: docs/HYPERHDR.md and docs/ARCHITECTURE.md.
 {
-  // Screen capture: "auto" (the hardware capture; the experimental video-plane capture only on
-  // TVs without it), "ppi" (hardware only) or "videoPlane" (video plane only, for testing).
-  // HyperHDR always uses the video plane while enabled.
-  // "captureBackend": "auto",
-
-  // Stream to ESP32 controllers found by UDP broadcast (this project's firmware).
-  "esp32": {
-    "enabled": true
-  },
-
-  // Stream to a HyperHDR server (v20+) through its FlatBuffers input.
-  "hyperhdr": {
-    "enabled": false,
-    "host": "",            // IP address of the HyperHDR machine, e.g. "192.168.1.50"
-    "port": 19400,         // HyperHDR → Network services → Flatbuffers server port
-    "priority": 150,       // 50–250; lower wins. HyperHDR's own grabbers use 240/245
-    "imageWidth": 64,      // downscaled video plane (HyperHDR requires videoPlane capture)
-    "imageHeight": 36
-  }
+  "hyperhdr": { "enabled": false, "host": "", "port": 19400, "priority": 150 }
 }
