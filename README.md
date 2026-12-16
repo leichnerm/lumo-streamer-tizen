@@ -1,3 +1,7 @@
+> **HyperHDR fork** — The TV app streams 64 × 36 video directly to HyperHDR.
+> See [TV setup and build](tv/README.md). The original project documentation below
+> describes the upstream firmware and launcher.
+
 # Tizen OS Ambilight
 
 **Ambilight for Samsung TVs, straight from the video processor.** No HDMI splitter, no camera.

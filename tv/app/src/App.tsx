@@ -1,169 +1,185 @@
-// App shell: the rail and the one mounted screen. Owns the remote keys, the status poll
-// (once per second while the page is visible) and the controllers.
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { Field } from './Field';
+import type { ServiceApi, ServiceLink, Tuning } from './data/api';
 
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { RAIL, Rail, type ScreenId } from './components/Rail';
-import { useControllers } from './controllers';
-import type { ServiceStatus } from '@ambilight/protocol';
-import type { Backend, ServiceLink } from './data';
-import { keyOf } from './focus';
-import { Home, type KeyHandler } from './screens/Home';
-import { Diagnostics, type Section as DiagSection } from './screens/Diagnostics';
-import { Layout } from './screens/Layout';
-import { Outputs } from './screens/Outputs';
-import { Picture } from './screens/Picture';
-import { Setup, shouldShowSetup } from './screens/Setup';
-import { TestPattern } from './screens/TestPattern';
-import type { ScreenProps } from './screens/types';
-import { problems as findProblems } from './status';
+const defaults: Tuning = { method: 'plane', width: 320, fps: 30, idleMs: 300, blankMs: 700 };
+const methods = { plane: 'Video Plane', screen: 'Capture Screen', auto: 'Авто' };
+const options: { id: keyof Tuning; label: string; values: (string | number)[]; hint: string }[] = [
+  { id: 'method', label: 'Метод', values: ['plane', 'screen', 'auto'], hint: 'Авто сравнивает два метода при запуске' },
+  { id: 'width', label: 'Запрос', values: [240, 320, 480, 960], hint: 'Телевизор может вернуть другой размер' },
+  { id: 'fps', label: 'Лимит FPS', values: [0, 5, 10, 12, 15, 20, 24, 25, 30, 50, 60], hint: 'Верхний предел частоты захвата' },
+  { id: 'idleMs', label: 'Опрос без видео', values: [50, 100, 200, 300, 500, 1000], hint: 'Интервал после серии пропусков' },
+  { id: 'blankMs', label: 'Чёрный кадр', values: [0, 200, 500, 700, 1000, 2000, 5000], hint: 'Задержка при потере видео' },
+];
+function display(t: Tuning, id: keyof Tuning) {
+  switch (id) {
+    case 'method': return methods[t.method];
+    case 'width': return t.width + ' × ' + (t.width === 240 ? 136 : t.width * 9 / 16);
+    case 'fps': return t.fps || 'Без лимита';
+    default: return t[id] + ' мс';
+  }
+}
 
-const POLL_MS = 1000;
+const fields = [
+  ['host', 'Сервер', 'IPv4 или имя узла'],
+  ['port', 'Порт', 'Сервер FlatBuffers'],
+  ['priority', 'Приоритет', 'От 50 до 250'],
+] as const;
+const states: Record<string, string> = {
+  waiting: 'Ожидание видео', starting: 'Запуск захвата', running: 'Захват видео',
+  paused: 'Пауза', protected: 'Защищённое видео', failed: 'Ошибка захвата',
+};
 
-/** Desktop preview only (no window.tizen): ?screen=picture|layout|outputs|diagnostics|test opens that screen
- *  (with test, &pattern=<id> picks the pattern: see PATTERNS in TestPattern.tsx). */
-const devScreen = window.tizen ? null : new URLSearchParams(location.search).get('screen');
-
-export function App({ backend }: { backend: Backend }) {
+export function App({ service }: { service?: ServiceApi }) {
   const [link, setLink] = useState<ServiceLink>({ kind: 'checking' });
-  const linkRef = useRef(link);
-  const [prevStatus, setPrevStatus] = useState<ServiceStatus | null>(null);
-  const [tick, setTick] = useState(0);
-  const [visible, setVisible] = useState(!document.hidden);
-  const initial = RAIL.find((r) => r.id === devScreen)?.id ?? 'home';
-  const [screen, setScreen] = useState<ScreenId>(initial);
-  const [testPattern, setTestPattern] = useState(devScreen === 'test');
-  const [zone, setZone] = useState<'rail' | 'content'>('content');
-  const [railIndex, setRailIndex] = useState(RAIL.findIndex((r) => r.id === initial));
-  const keys = useRef<KeyHandler | null>(null);
-  /** Where the focus goes when Home mounts again (after the test pattern). */
-  const [diagSection, setDiagSection] = useState<DiagSection | null>(null);
-  /** First-run wizard: decided once, from the first status the service sends. */
-  const [setupOpen, setSetupOpen] = useState<boolean | null>(null);
-  useEffect(() => {
-    if (setupOpen === null && link.kind === 'up') setSetupOpen(shouldShowSetup(link.status));
-  }, [link]);
-
-  // ---------------------------------------------------------------- status poll
-  useEffect(() => backend.service.subscribe((l) => {
-    const old = linkRef.current;
-    linkRef.current = l;
-    setPrevStatus(old.kind === 'up' ? old.status : null);
-    setLink(l);
-  }), [backend]);
+  const [draft, setDraft] = useState({ host: '', port: '19400', priority: '150' });
+  const [capturePage, setCapturePage] = useState(false);
+  const [tuning, setTuning] = useState(defaults);
+  const initialized = useRef(false);
+  const [index, select] = useState(0);
+  const [before, edit] = useState<string | null>(null);
+  const [message, show] = useState('');
+  const [busy, setBusy] = useState(false);
+  const status = link.kind === 'up' ? link.status : null;
+  const connection = status?.hyperhdr;
+  const capture = status?.capture;
+  const paused = capture?.state === 'paused';
 
   useEffect(() => {
-    const onVis = () => setVisible(!document.hidden);
-    document.addEventListener('visibilitychange', onVis);
-    return () => document.removeEventListener('visibilitychange', onVis);
-  }, []);
-
-  useEffect(() => {
-    if (!visible || testPattern) return;
+    if (!service) return;
+    const unsubscribe = service.subscribe(next => {
+      setLink(next);
+      if (next.kind === 'up' && !initialized.current) {
+        const h = next.status.outputs.hyperhdr;
+        const { method, width, fps, idleMs, blankMs } = h;
+        if (method) setTuning({ method, width, fps, idleMs, blankMs });
+        setDraft({ host: h.host, port: String(h.port), priority: String(h.priority) });
+        initialized.current = true;
+      }
+    });
+    let launched = false;
     const poll = () => {
-      backend.service.requestStatus();
-      setTick((t) => t + 1);
+      if (document.hidden) return;
+      service.requestStatus();
     };
+    const autoStart = service.subscribe(next => {
+      if (!launched && next.kind === 'down' && next.reason === 'not-running') {
+        launched = true;
+        service.start().catch(e => show(e.message));
+      }
+    });
     poll();
-    const id = setInterval(poll, POLL_MS);
-    return () => clearInterval(id);
-  }, [visible, testPattern, backend]);
+    const timer = setInterval(poll, 1000);
+    return () => { clearInterval(timer); unsubscribe(); autoStart(); };
+  }, [service]);
 
-  const hosts = link.kind === 'up' && link.status.esp32.enabled ? link.status.esp32.hosts : link.kind === 'up' ? [] : null;
-  const { controllers, actions } = useControllers(backend, hosts, visible && !testPattern, tick);
-  const problems = useMemo(() => findProblems(link, controllers), [link, controllers]);
+  const rows = capturePage ? options.length : fields.length;
+  const save = rows + 1;
+  const last = save + (capturePage ? 1 : 0) + (connection ? 1 : 0);
+  const current = Math.min(index, last);
 
-  // ---------------------------------------------------------------- remote
-  const exit = () => backend.platform.exit();
-  /** Shows a section without moving the focus (▲ ▼ on the rail). */
-  const show = (id: ScreenId) => {
-    setDiagSection(null);
-    setScreen(id);
-    keys.current = null; // the new screen registers its own handler when it renders
-  };
-  /** Shows a section and puts the focus in it. */
-  const open = (id: ScreenId) => {
-    show(id);
-    setRailIndex(RAIL.findIndex((r) => r.id === id));
-    setZone('content');
-  };
-  const toRail = () => {
-    setRailIndex(RAIL.findIndex((it) => it.id === screen));
-    setZone('rail');
-  };
-
-  // The listener is registered once and calls the handler of the latest render, so the
-  // 1 s status poll doesn't re-subscribe it on every render.
-  const onKeyRef = useRef<(e: KeyboardEvent) => void>(() => {});
-  useEffect(() => {
-    const listener = (e: KeyboardEvent) => onKeyRef.current(e);
-    document.addEventListener('keydown', listener);
-    return () => document.removeEventListener('keydown', listener);
-  }, []);
-  {
-    const onKey = (e: KeyboardEvent) => {
-      const key = keyOf(e);
-      if (!key) return;
-      e.preventDefault();
-      if (testPattern) {
-        if (key === 'back' || key === 'ok') {
-          setDiagSection('preview');
-          setTestPattern(false);
-        } else keys.current?.(key);
-        return;
-      }
-      if (zone === 'rail') {
-        // ▲ ▼ switch sections right away, the focus stays on the rail; OK / ▶ go into the section.
-        if (key === 'up' || key === 'down') {
-          const i = Math.max(0, Math.min(RAIL.length - 1, railIndex + (key === 'up' ? -1 : 1)));
-          if (i !== railIndex) { setRailIndex(i); show(RAIL[i].id); }
-        } else if (key === 'ok' || key === 'right') setZone('content');
-        else if (key === 'back') { if (screen === 'home') exit(); else open('home'); }
-        return;
-      }
-      const r = keys.current ? keys.current(key) : false;
-      if (r === 'rail') toRail();
-      else if (!r && key === 'back') {
-        // Back from a section returns to the rail; on Home it exits.
-        if (screen === 'home') exit(); else toRail();
-      }
-    };
-    onKeyRef.current = onKey;
+  function cycle(i: number, step: number) {
+    if (!capturePage || i < 1 || i > rows || busy) return;
+    const { id, values } = options[i - 1];
+    const pos = values.findIndex(v => v === tuning[id]);
+    setTuning({ ...tuning, [id]: values[(pos + step + values.length) % values.length] });
+    show('Изменения не сохранены');
   }
 
-  // ---------------------------------------------------------------- view
-  const bindKeys = (h: KeyHandler) => { keys.current = h; };
-  if (testPattern) return <TestPattern bindKeys={bindKeys} />;
+  async function activate(i: number) {
+    if (busy || before !== null) return;
+    select(i);
+    if (i === 0) { setCapturePage(!capturePage); return; }
+    if (i <= rows) {
+      if (capturePage) return cycle(i, 1);
+      initialized.current = true;
+      edit(draft[fields[i - 1][0]]);
+      return;
+    }
+    if (capturePage && i === save + 1) {
+      setTuning(defaults);
+      return show('Выбраны настройки по умолчанию. Нажмите «Применить»');
+    }
+    if (!service) return show('Для запуска нужен телевизор Tizen');
+    show('');
+    setBusy(true);
+    try {
+      if (!status) { await service.start(); return; }
+      if (i === save && (!draft.host.trim() || !/^\d+$/.test(draft.port) || !/^\d+$/.test(draft.priority)))
+        return show('Проверьте адрес и порт на странице «Сервер»');
+      const result = i === save
+        ? await service.setOutputs({ ...tuning, enabled: true, host: draft.host.trim(), port: +draft.port, priority: +draft.priority })
+        : await service.command(paused ? 'resume' : 'pause');
+      if (!result.ok) show(result.error || 'Ошибка команды');
+      else if (i === save) show(paused ? 'Сохранено. Для запуска выберите «Продолжить»' : 'Настройки применены');
+    } catch (e) {
+      show(String(e));
+    } finally {
+      setBusy(false);
+      service.requestStatus();
+    }
+  }
 
-  const screenProps: ScreenProps = {
-    backend, link, controllers, actions, problems, active: zone === 'content', bindKeys, open,
-  };
-  if (setupOpen) return <Setup {...screenProps} onClose={() => setSetupOpen(false)} />;
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (before !== null) return;
+      switch (e.keyCode) {
+        case 38: select(Math.max(0, current - 1)); break;
+        case 40: select(Math.min(last, current + 1)); break;
+        case 37: case 39:
+          if (current === 0) setCapturePage(!capturePage);
+          else cycle(current, e.keyCode === 37 ? -1 : 1);
+          break;
+        case 13: if (!e.repeat) void activate(current); break;
+        case 27: case 8: case 10009:
+          if (capturePage) { setCapturePage(false); select(0); }
+          else window.tizen?.application.getCurrentApplication().exit();
+          break;
+        default: return;
+      }
+      e.preventDefault();
+    };
+    document.addEventListener('keydown', key);
+    return () => document.removeEventListener('keydown', key);
+  });
 
-  return (
-    <div class="shell">
-      <Rail current={screen} focused={zone === 'rail' ? railIndex : -1} problems={problems.length} version={backend.platform.appVersion()} />
-      {screen === 'home' ? (
-        <Home
-          backend={backend}
-          link={link}
-          prev={prevStatus}
-          controllers={controllers}
-          actions={actions}
-          problems={problems}
-          model={backend.platform.modelName()}
-          active={zone === 'content'}
-          bindKeys={bindKeys}
-          onControllers={() => open('outputs')}
-        />
-      ) : screen === 'picture' ? (
-        <Picture {...screenProps} />
-      ) : screen === 'layout' ? (
-        <Layout {...screenProps} />
-      ) : screen === 'outputs' ? (
-        <Outputs {...screenProps} />
-      ) : (
-        <Diagnostics {...screenProps} initialSection={diagSection} onTestPattern={() => setTestPattern(true)} />
-      )}
-    </div>
-  );
+  const action = (i: number, label: string) => <button type="button" tabIndex={-1}
+    disabled={busy} class={current === i ? 'focused' : ''} onClick={() => activate(i)}>{label}</button>;
+
+  return <main>
+    <section>
+      <small>TIZEN  /  ВИДЕОЗАХВАТ  1.4.8</small>
+      <h1>HyperHDR</h1>
+      <h2>{!service ? 'Предпросмотр' : !status ? 'Ожидание службы' : !connection ? 'Не настроено'
+        : connection.connected ? connection.replies ? 'Подключено' : 'Ожидание ответа' : 'Подключение…'}</h2>
+      <p>{connection && capture ? states[capture.state] : 'Укажите адрес сервера HyperHDR'}</p>
+      <strong>{capture?.fps ?? 0} FPS</strong>
+      <p>64 × 36  ·  RGB  ·  FlatBuffers</p>
+      {capture?.method && <p>Метод · {capture.method}{capture.code ? ' · код ' + capture.code : ''}</p>}
+      {capture?.comparison && <p>{capture.comparison}</p>}
+      {capture && <p>Запрос {capture.requestWidth}×{capture.requestHeight} · Получено {capture.width ? capture.width + '×' + capture.height : '—'}</p>}
+      {capture?.sample && <p>Последний замер<br />{capture.sample}</p>}
+      <p class="error">{capture?.error || (!connection?.connected && connection?.lastError) || (link.kind === 'down' && link.detail)}</p>
+    </section>
+    <section>
+      {action(0, capturePage ? '‹  Сервер     /     ЗАХВАТ' : 'СЕРВЕР     /     Захват  ›')}
+      {capturePage ? options.map(({ id, label, hint }, i) =>
+        <button key={id} tabIndex={-1} class={'choice' + (current === i + 1 ? ' focused' : '')}
+          onClick={() => activate(i + 1)}>
+          <span>{label}<span class="out-field-hint">{hint}</span></span>
+          <span>‹　{display(tuning, id)}　›</span>
+        </button>) : fields.map(([id, label, hint], i) => <Field key={id} id={id} label={label} hint={hint} numeric={i > 0}
+        value={draft[id]} focused={current === i + 1} editing={current === i + 1 && before !== null}
+        onInput={value => setDraft({ ...draft, [id]: value })}
+        onEnd={how => {
+          if (how === 'cancel' && before !== null) setDraft({ ...draft, [id]: before });
+          edit(null);
+          if (how === 'up' || how === 'down') select(i + (how === 'up' ? 0 : 2));
+        }} />)}
+      {action(save, service && !status ? 'Запустить службу' : 'Применить и сохранить')}
+      {capturePage && action(save + 1, 'Вернуть настройки захвата по умолчанию')}
+      {connection && action(last, paused ? 'Продолжить' : 'Пауза')}
+      <p aria-live="polite">{message || '↑ ↓  Выбор    ·    ← →  Изменить    ·    OK  Подтвердить'}</p>
+    </section>
+  </main>;
 }

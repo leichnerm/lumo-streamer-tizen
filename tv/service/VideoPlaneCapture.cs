@@ -9,55 +9,70 @@ namespace Service
     {
         // Captures a frame into Y / C. Returns the library's code (see VideoPlaneCapture) and the
         // geometry fields it filled in; on an error they are whatever it left there.
-        int Capture(out int retW, out int retH, out int retYPitch, out int retCPitch);
+        int Capture(int width, int height, out int retW, out int retH, out int retYPitch, out int retCPitch);
         ReadOnlySpan<byte> Y { get; }
         ReadOnlySpan<byte> C { get; }
     }
 
-    // The software capture for TVs without the hardware one (Capture.Run): reads the video plane
-    // (secvideo_api_capture_video_main) and samples the same edge spots from it. CaptureRouter
-    // runs it in place of Capture.Run, on CaptureLoop's thread, with the same contract: true on a
-    // clean stop (token cancelled), false on failure, every frame to onFrame and status.
-    //
-    // The library's codes:
-    //   0    a frame;
-    //   -1   no picture right now (a menu, the TV's own UI, short gaps during playback): normal;
-    //   -4   protected video, which the TV keeps from apps;
-    //   -95  the implementation library isn't loaded (SecVideoPlane.Load explains why);
-    //   else an error, and so is a 0 with a frame size that can't be read (Nv12EdgeSampler.TryResolve;
-    //   a 0×0 size after a known one is fine). MaxErrors in a row end the run as failed, and
-    //   CaptureLoop retries.
-    // Without a picture (-1, -4) the strip goes dark after BlankAfterMs.
-    //
-    // Tizen-independent, so it is unit-tested in CI.
     static class VideoPlaneCapture
     {
         public const int NoPicture = -1, Protected = -4, NotImplemented = -95;
 
         public sealed class Timing
         {
-            public int FrameMs = 80;       // ~12 fps, faster than the hardware capture's ~7
+            public int Width = 320, Height = 180;
+            public int FrameMs = 33;       // target ~30 fps including capture and conversion
             public int IdleMs = 300;       // poll while there is no picture
-            public int BlankAfterMs = 700; // without a frame for this long the strip goes dark
+            public int BlankAfterMs = 700; // without a frame for this long send black
             public int MaxErrors = 50;     // errors in a row that end the run
         }
 
-        public static bool Run(IVideoPlaneSource source, int h, int v, Action<EdgeFrame> onFrame,
+        // Probe sequentially. Never call two native scalers at the same time.
+        public static double Measure(IVideoPlaneSource source, Timing timing, CancellationToken token, out string result)
+        {
+            result = "нет видео";
+            if (source == null) return double.PositiveInfinity;
+            int w = 0, h = 0, valid = 0;
+            long start = System.Diagnostics.Stopwatch.GetTimestamp();
+            for (int i = 0; i < 6 && !token.IsCancellationRequested; i++)
+            {
+                int rc = source.Capture(timing.Width, timing.Height, out int rw, out int rh, out int yp, out int cp);
+                if (rc != 0)
+                {
+                    result = $"код {rc}";
+                    if (rc == NoPicture && valid > 0) continue;
+                    return double.PositiveInfinity;
+                }
+                if (!Nv12.TryResolve(rw, rh, yp, cp, source.Y.Length, source.C.Length, ref w, ref h, out var g))
+                {
+                    result = "формат недоступен";
+                    return double.PositiveInfinity;
+                }
+                VideoImage.Resize(source.Y, source.C, g);
+                valid++;
+            }
+            if (valid < 4) return double.PositiveInfinity;
+            double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 /
+                System.Diagnostics.Stopwatch.Frequency / valid;
+            result = Invariant($"{w}×{h} · {ms:0.#} мс");
+            return ms;
+        }
+
+        public static bool Run(IVideoPlaneSource source, Action<byte[]> onFrame,
             Action<string, string> log, CaptureStatus status, CancellationToken token, Timing timing = null)
         {
             timing ??= new Timing();
             int lastW = 0, lastH = 0;
             int errors = 0, lastRc = 0;
-            var colors = new byte[2 * (h + v) * 3];
-            var black = new EdgeFrame(h, v, new byte[colors.Length]);
-            EdgeFrame frame = null;
+            var black = new byte[VideoImage.Bytes];
             long lastPictureTicks = Environment.TickCount64;
-            bool loggedFirst = false;
+            int misses = 0;
 
             while (!token.IsCancellationRequested)
             {
                 long start = Environment.TickCount64;
-                int rc = source.Capture(out int retW, out int retH, out int yPitch, out int cPitch);
+                int rc = source.Capture(timing.Width, timing.Height,
+                    out int retW, out int retH, out int yPitch, out int cPitch);
                 int callMs = (int)(Environment.TickCount64 - start);
 
                 if (rc != lastRc)
@@ -67,31 +82,26 @@ namespace Service
                 }
 
                 if (rc == 0
-                    && Nv12EdgeSampler.TryResolve(retW, retH, yPitch, cPitch, source.Y.Length, source.C.Length, ref lastW, ref lastH, out var g)
-                    && Nv12EdgeSampler.Sample(source.Y, source.C, g, h, v, colors))
+                    && Nv12.TryResolve(retW, retH, yPitch, cPitch, source.Y.Length, source.C.Length, ref lastW, ref lastH, out var g))
                 {
                     errors = 0;
                     lastPictureTicks = Environment.TickCount64;
-                    if (!loggedFirst)
-                    {
-                        log("VideoPlaneFrame", Invariant($"{g.W}x{g.H} pitch {g.YPitch}/{g.CPitch}, {callMs} ms"));
-                        loggedFirst = true;
-                    }
-                    // A frame handed out is never changed (outputs and the status may keep it).
-                    if (frame == null || !colors.AsSpan().SequenceEqual(frame.Rgb))
-                        frame = new EdgeFrame(h, v, (byte[])colors.Clone());
-                    status.Frame(frame, callMs, 1, 0, 0);
-                    onFrame(frame);
-                    Wait(token, timing.FrameMs - callMs);
+                    misses = 0;
+                    var rgb = VideoImage.Resize(source.Y, source.C, g);
+                    status.Frame(g, callMs, (int)(Environment.TickCount64 - lastPictureTicks));
+                    onFrame(rgb);
+                    Wait(token, timing.FrameMs - (int)(Environment.TickCount64 - start));
                     continue;
                 }
 
                 if (rc == NotImplemented)
                 {
-                    status.Failed(CaptureFailure.Library, "video capture is not available on this TV (secvideo_api_capture_video_main returned -95)");
+                    status.Failed(CaptureFailure.Library, "video capture is not available on this TV (код -95)");
                     return false;
                 }
 
+                misses++;
+                status.Missed(rc);
                 if (rc == NoPicture || rc == Protected)
                 {
                     errors = 0;
@@ -107,11 +117,12 @@ namespace Service
 
                 if (Environment.TickCount64 - lastPictureTicks >= timing.BlankAfterMs)
                 {
-                    status.Frame(black, callMs, 1, 1, rc);
+                    status.NoVideo(rc == Protected);
                     onFrame(black);
-                    frame = black;
                 }
-                Wait(token, timing.IdleMs - callMs);
+                // Short gaps during playback should cost a frame, not 300 ms.
+                int interval = misses <= 3 && rc != Protected ? Math.Max(16, timing.FrameMs) : timing.IdleMs;
+                Wait(token, interval - callMs);
             }
             return true;
         }

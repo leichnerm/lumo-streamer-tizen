@@ -42,6 +42,11 @@ namespace Service
             return FinishRequest(b, CommandRegister, register);
         }
 
+        // The vector is built first (FlatBuffers writes backwards) and its byte
+        // count is a multiple of four. Its pixels occupy the final bytes with no padding.
+        public static byte[] CreateImagePacket() =>
+            Frame(EncodeRawImage(new byte[VideoImage.Bytes], VideoImage.Width, VideoImage.Height));
+
         public static byte[] EncodeRawImage(byte[] rgb, int width, int height)
         {
             if (rgb.Length != width * height * 3) throw new ArgumentException("rgb size must be width*height*3");

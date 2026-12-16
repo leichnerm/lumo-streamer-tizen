@@ -1,11 +1,12 @@
 {
   "name": "tizen-os-ambilight",
-  "version": "1.4.2",
+  "version": "1.4.8",
   "private": true,
   "description": "DIY ambilight for Samsung Tizen TVs. This file drives project versioning with changesets and the protocol tooling (protocol/, packages/protocol); the web UI has its own package in esp32/web.",
   "repository": "github:exzos28/tizen-os-ambilight",
   "license": "MIT",
   "scripts": {
+    "wgt": "bash tv/scripts/build_wgt.sh",
     "changeset": "changeset",
     "version-packages": "changeset version && node scripts/sync-versions.mjs",
     "release": "changeset publish",

@@ -10,7 +10,7 @@ namespace Service
     //
     // Threading: Offer() only swaps the newest frame into a one-slot mailbox and never
     // blocks, so a slow or dead server cannot stall capture. A sender thread connects,
-    // registers, renders and sends; a reader thread per connection consumes HyperHDR's
+    // registers and sends; a reader thread per connection consumes HyperHDR's
     // replies (it answers every message, and unread replies would pile up on the server).
     //
     // Liveness: a message that gets no reply within LivenessMs means the connection is dead
@@ -31,7 +31,7 @@ namespace Service
         private readonly CancellationTokenSource _cts = new CancellationTokenSource();
         private Thread _sender;
 
-        private EdgeFrame _pending;          // mailbox, swapped atomically
+        private byte[] _pending;          // mailbox, swapped atomically
         private Socket _socket;              // owned by the sender thread
         private int _generation;             // bumps on every (re)connect; stale readers ignore themselves
         private long _sent, _replied;        // messages awaiting a reply = _sent - _replied
@@ -79,7 +79,8 @@ namespace Service
             _sender.Start();
         }
 
-        public void Offer(EdgeFrame frame)
+        // Takes ownership of a packed RGB frame.
+        public void Offer(byte[] frame)
         {
             Interlocked.Exchange(ref _pending, frame);
             _wake.Set();
@@ -102,9 +103,9 @@ namespace Service
 
         private void SenderLoop()
         {
+            var packet = HyperHdrProtocol.CreateImagePacket();
             var token = _cts.Token;
             var wakeOrStop = new[] { _wake, token.WaitHandle };
-            byte[] image = null;   // rendered frame, reused (EncodeRawImage copies it)
             while (!token.IsCancellationRequested)
             {
                 try
@@ -133,9 +134,8 @@ namespace Service
                     var frame = Interlocked.Exchange(ref _pending, null);
                     if (frame == null) continue;
 
-                    image ??= new byte[_settings.ImageWidth * _settings.ImageHeight * 3];
-                    EdgeImage.Render(frame, _settings.ImageWidth, _settings.ImageHeight, image);
-                    Send(HyperHdrProtocol.EncodeRawImage(image, _settings.ImageWidth, _settings.ImageHeight));
+                    frame.CopyTo(packet, packet.Length - VideoImage.Bytes);
+                    Send(packet);
                 }
                 catch (Exception ex)
                 {
@@ -178,8 +178,8 @@ namespace Service
             }
             new Thread(() => ReaderLoop(socket, generation)) { IsBackground = true, Name = "HyperHDR reader" }.Start();
 
-            Send(HyperHdrProtocol.EncodeRegister(_settings.Origin, _settings.Priority));
-            _log("HyperHdrConnected", Invariant($"{Endpoint} priority={_settings.Priority} image={_settings.ImageWidth}x{_settings.ImageHeight}"));
+            Send(HyperHdrProtocol.Frame(HyperHdrProtocol.EncodeRegister(_settings.Origin, _settings.Priority)));
+            _log("HyperHdrConnected", Invariant($"{Endpoint} priority={_settings.Priority} image={VideoImage.Width}x{VideoImage.Height}"));
         }
 
         private void Send(byte[] message)
@@ -190,7 +190,13 @@ namespace Service
                 if (_sent == _replied) _waitingSinceTicks = Environment.TickCount64;   // first unanswered message starts the clock
                 _sent++;
             }
-            socket.Send(HyperHdrProtocol.Frame(message));
+            int offset = 0;
+            while (offset < message.Length)
+            {
+                int n = socket.Send(message, offset, message.Length - offset, SocketFlags.None);
+                if (n == 0) throw new SocketException((int)SocketError.ConnectionReset);
+                offset += n;
+            }
         }
 
         private void ReaderLoop(Socket socket, int generation)

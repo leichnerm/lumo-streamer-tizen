@@ -7,8 +7,8 @@ namespace Service
 {
     // The TV's video plane through Samsung's software capture, secvideo_api_capture_video_main in
     // libvideo-capture: the call Samsung's own Hue Sync support (Tizen.TV.System.ContentAnalysis,
-    // SwCaptureControl) makes, with the same request (960×540) and buffers (518400 bytes each).
-    // Used only on TVs without the hardware capture (CaptureRouter). docs/RESEARCH.md has the
+    // SwCaptureControl) makes, with full-size buffers even for smaller requests.
+    // docs/RESEARCH.md has the
     // background; the libtzcapturec stub idea comes from TizenAmbilight (MIT,
     // github.com/RitwickVerma/TizenAmbilight, PR #17 and issue #2).
     //
@@ -55,7 +55,7 @@ namespace Service
         const int ParamBytes = 256;
         const int OffYSize = 0x00, OffCSize = 0x04, OffRetWidth = 0x08, OffRetHeight = 0x0c,
                   OffYAddr = 0x10, OffCAddr = 0x14, OffYPitch = 0x2c, OffCPitch = 0x30;
-        const int PlaneBytes = Nv12EdgeSampler.MaxW * Nv12EdgeSampler.MaxH;   // 518400, both planes, like Samsung
+        const int PlaneBytes = Nv12.MaxW * Nv12.MaxH;   // 518400, both planes, like Samsung
 
         private readonly CaptureVideoMain _call;
         private readonly IntPtr _param, _y, _c;
@@ -78,9 +78,9 @@ namespace Service
         public ReadOnlySpan<byte> Y => new ReadOnlySpan<byte>((void*)_y, PlaneBytes);
         public ReadOnlySpan<byte> C => new ReadOnlySpan<byte>((void*)_c, PlaneBytes);
 
-        public int Capture(out int retW, out int retH, out int retYPitch, out int retCPitch)
+        public int Capture(int width, int height, out int retW, out int retH, out int retYPitch, out int retCPitch)
         {
-            int rc = _call(Nv12EdgeSampler.MaxW, Nv12EdgeSampler.MaxH, _param);
+            int rc = _call(width, height, _param);
             retW = Marshal.ReadInt32(_param, OffRetWidth);
             retH = Marshal.ReadInt32(_param, OffRetHeight);
             retYPitch = Marshal.ReadInt32(_param, OffYPitch);

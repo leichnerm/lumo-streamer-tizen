@@ -4,7 +4,7 @@ using static System.FormattableString;
 
 namespace Service
 {
-    // Runs capture (Capture.Run) on its own thread and decides when it runs:
+    // Runs capture (VideoPlaneCapture.Run) on its own thread and decides when it runs:
     //
     //   - first run after startDelayMs;
     //   - a failed run is retried after backoffMs[0], [1], … (the last value repeats);
@@ -114,7 +114,7 @@ namespace Service
                 try { cleanStop = _run(cts.Token); }
                 catch (Exception ex)
                 {
-                    // Not one of the known failures (those are reported by Capture.Run itself):
+                    // Not one of the known failures (those are reported by VideoPlaneCapture.Run itself):
                     // state failed with no failure kind, retried like any failure.
                     _log("CaptureError", $"unexpected: {ex}");
                     _status.Failed(CaptureFailure.None, $"unexpected error: {ex.Message}");
@@ -133,7 +133,6 @@ namespace Service
 
                 int delay = _backoffMs[Math.Min(attempt, _backoffMs.Length - 1)];
                 attempt++;
-                _status.RetryIn(delay);
                 _log("CaptureRetry", Invariant($"attempt={attempt} retryIn={delay}ms"));
                 waitMs = delay;
             }

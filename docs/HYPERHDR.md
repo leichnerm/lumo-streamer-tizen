@@ -2,17 +2,13 @@
 
 The TV service can stream to a [HyperHDR](https://github.com/awawa-dev/HyperHDR) server instead of — or in addition to — this project's ESP32 firmware. HyperHDR then drives whatever LEDs it is set up for (WLED, Hyperk, Adalight, Philips Hue…), with its own smoothing and color calibration.
 
-Tested on a Samsung S95B (2022) with HyperHDR in [#14](https://github.com/exzos28/tizen-os-ambilight/issues/14), and in CI against a real HyperHDR v22 server (streaming, registration, the server freezing, crashing and restarting).
-
 ## How it works
 
-```
-TV service ── 14 edge samples ──► 64×36 image ──► HyperHDR FlatBuffers server (TCP 19400)
-                                                     │
-                                                     └─► your LED device(s)
-```
+The service captures the TV video plane in NV12 and averages the pixels in each cell of a 64×36 grid. It sends packed RGB to HyperHDR over FlatBuffers (TCP 19400). HyperHDR maps this image to your LED layout.
 
-The TV measures 14 points along the screen edges (~7 updates/s). For HyperHDR the service turns them into a small image: every pixel takes the color of the nearest screen edge, interpolated along that edge — the same interpolation the ESP32 firmware uses. HyperHDR treats it like any other video source and maps it to LEDs with its own LED layout.
+Enabling HyperHDR selects the experimental video plane even if the package specifies PPI. When both outputs run, the ESP32 gets its 14 samples from the same plane. Disabling HyperHDR restores the configured capture mode.
+
+**TV compatibility** depends on video-plane support. TV menus and overlays may be missing. Protected or absent video results in black frames after a short delay. If capture is unavailable, check Diagnostics and disable HyperHDR to restore hardware capture for ESP32. A connected TCP session alone does not confirm video capture.
 
 ## Setup
 
@@ -20,9 +16,9 @@ The TV measures 14 points along the screen edges (~7 updates/s). For HyperHDR th
 
 - *Network services* → *Flatbuffers server*: enabled (default), port `19400` (default).
 - *LED layout*: set it up for your strip as for any video source.
-- *Black border detection*: **off**. With only 14 samples, a dark top or bottom edge can look like a letterbox bar and get cropped.
+- *Black border detection*: enable if you want HyperHDR to crop letterbox bars.
 - *Flatbuffers server* → *HDR tone mapping*: off (the TV already delivers SDR-range colors).
-- *Smoothing*: consider raising the time from the default to ~250 ms. Frames arrive every ~140 ms, so a longer smoothing window hides the steps.
+- *Smoothing*: adjust for the capture rate reported by your TV.
 - If the TV is in a different subnet than HyperHDR, allow its address in HyperHDR's network settings — otherwise HyperHDR closes the connection right after it opens (the service log then says so).
 
 **2. On the TV: the launcher's Outputs screen**
@@ -63,7 +59,7 @@ the package, so changing it means rebuilding and reinstalling — see
 | `hyperhdr.host` | — | Required when enabled. An IP address is safest; a host name must be resolvable by the TV |
 | `hyperhdr.port` | `19400` | HyperHDR's Flatbuffers server port |
 | `hyperhdr.priority` | `150` | HyperHDR shows the source with the **lowest** number. Its own USB/system grabbers use 240/245, so 150 overrides them while the TV is streaming |
-| `hyperhdr.imageWidth` / `imageHeight` | `64` / `36` | 8–256. Larger doesn't add detail (there are only 14 samples), only makes each LED area smoother |
+| `hyperhdr.imageWidth` / `imageHeight` | `64` / `36` | 8–256. Larger frames use more bandwidth |
 
 An invalid section is disabled and reported as a `ConfigWarning` event in the service log (see [tools/server.py](../tools/README.md)). Settings sent with `set-outputs` use the same keys, ranges and defaults (without the image size, which always comes from `res/ambilight.json`), but an invalid value there rejects the whole change instead.
 
