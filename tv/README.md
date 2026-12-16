@@ -1,16 +1,24 @@
-# HyperHDR for Tizen
+# HyperHDR for Tizen · LS03A experiments
 
-The service reads the video plane and downsizes NV12 to 64 × 36 RGB using a box filter.
-Every request uses 320 × 180, including startup and retries. The launcher shows both the request and the last valid frame dimensions. Buffers still accommodate 960 × 540 if firmware ignores the requested size. The launcher retains the latest sample of capture time, conversion time and missed requests when playback stops.
-The target interval is 33 ms including capture and conversion. The launcher reports
-successful captures per second, excluding fallback black frames. The sender keeps
-only the latest frame when the network is slow.
+Use the top button to switch between **Сервер** and **Захват**. Select a row
+with ↑ ↓ and change its value with ← →. **Применить и сохранить** saves both
+pages and restarts capture unless paused. The reset button restores the 1.4.5
+capture defaults in the form. Apply to confirm. Back closes the capture page,
+then exits the launcher. Streaming continues in the background.
 
-Use ↑ and ↓ to select the host, FlatBuffers port (19400 by default) and priority
-(50–250). Press OK to edit, then select **Сохранить и подключить**. Back closes
-the launcher. The service keeps streaming in the background. The TV can hide
-protected video and system menus from capture. After 700 ms without video the
-service sends black frames. Old saved HyperHDR settings are read on startup.
+* Video Plane is the default (320×180 request, 30 FPS, 300 ms idle poll,
+  700 ms until black). The TV may return 960×540 regardless of the request.
+* Capture Screen uses the experimental ARM32 Tizen 6.0 interface described in
+  [HyperTizen #2](https://github.com/lowryn/HyperTizen/pull/2) and
+  [upstream #55](https://github.com/exzos28/tizen-os-ambilight/pull/55).
+  Start with 160×90. This private interface can fail or crash on incompatible firmware.
+* Авто compares up to six sequential reads per method, including conversion time,
+  and selects the faster valid source. Repeat by applying again or resuming.
+  Compare on the same video. Menu capture may differ from playback.
+* Request sizes range from 64×36 to 960×540. HyperHDR always receives 64×36 RGB.
+  Без лимита removes the sleep between successful frames and can increase CPU load.
+  The panel retains the last measurement while video is unavailable. FPS counts
+  successful captures, excluding black fallback frames. DRM can block capture.
 
 ## Build for Apps2Samsung
 

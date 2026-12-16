@@ -16,15 +16,46 @@ namespace Service
 
     static class VideoPlaneCapture
     {
-        public const int RequestWidth = 320, RequestHeight = 180;
         public const int NoPicture = -1, Protected = -4, NotImplemented = -95;
 
         public sealed class Timing
         {
+            public int Width = 320, Height = 180;
             public int FrameMs = 33;       // target ~30 fps including capture and conversion
             public int IdleMs = 300;       // poll while there is no picture
             public int BlankAfterMs = 700; // without a frame for this long send black
             public int MaxErrors = 50;     // errors in a row that end the run
+        }
+
+        // Probe sequentially. Never call two native scalers at the same time.
+        public static double Measure(IVideoPlaneSource source, Timing timing, CancellationToken token, out string result)
+        {
+            result = "нет видео";
+            if (source == null) return double.PositiveInfinity;
+            int w = 0, h = 0, valid = 0;
+            long start = System.Diagnostics.Stopwatch.GetTimestamp();
+            for (int i = 0; i < 6 && !token.IsCancellationRequested; i++)
+            {
+                int rc = source.Capture(timing.Width, timing.Height, out int rw, out int rh, out int yp, out int cp);
+                if (rc != 0)
+                {
+                    result = $"код {rc}";
+                    if (rc == NoPicture && valid > 0) continue;
+                    return double.PositiveInfinity;
+                }
+                if (!Nv12.TryResolve(rw, rh, yp, cp, source.Y.Length, source.C.Length, ref w, ref h, out var g))
+                {
+                    result = "формат недоступен";
+                    return double.PositiveInfinity;
+                }
+                VideoImage.Resize(source.Y, source.C, g);
+                valid++;
+            }
+            if (valid < 4) return double.PositiveInfinity;
+            double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 /
+                System.Diagnostics.Stopwatch.Frequency / valid;
+            result = Invariant($"{w}×{h} · {ms:0.#} мс");
+            return ms;
         }
 
         public static bool Run(IVideoPlaneSource source, Action<byte[]> onFrame,
@@ -40,7 +71,7 @@ namespace Service
             while (!token.IsCancellationRequested)
             {
                 long start = Environment.TickCount64;
-                int rc = source.Capture(RequestWidth, RequestHeight,
+                int rc = source.Capture(timing.Width, timing.Height,
                     out int retW, out int retH, out int yPitch, out int cPitch);
                 int callMs = (int)(Environment.TickCount64 - start);
 
@@ -65,12 +96,12 @@ namespace Service
 
                 if (rc == NotImplemented)
                 {
-                    status.Failed(CaptureFailure.Library, "video capture is not available on this TV (secvideo_api_capture_video_main returned -95)");
+                    status.Failed(CaptureFailure.Library, "video capture is not available on this TV (код -95)");
                     return false;
                 }
 
                 misses++;
-                status.Missed();
+                status.Missed(rc);
                 if (rc == NoPicture || rc == Protected)
                 {
                     errors = 0;
@@ -90,7 +121,7 @@ namespace Service
                     onFrame(black);
                 }
                 // Short gaps during playback should cost a frame, not 300 ms.
-                int interval = misses <= 3 && rc != Protected ? timing.FrameMs : timing.IdleMs;
+                int interval = misses <= 3 && rc != Protected ? Math.Max(16, timing.FrameMs) : timing.IdleMs;
                 Wait(token, interval - callMs);
             }
             return true;

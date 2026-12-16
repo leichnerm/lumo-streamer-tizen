@@ -15,7 +15,7 @@ namespace Service
         // The largest plane the capture library writes (960×540), as Samsung's own code sizes it.
         public const int MaxW = 960, MaxH = 540;
         // Smaller than this is not a picture but a misread size.
-        public const int MinW = 64, MinH = 64;
+        public const int MinW = 64, MinH = 36;
 
         public static bool TryResolve(int retW, int retH, int retYPitch, int retCPitch, int yBytes, int cBytes,
             ref int lastW, ref int lastH, out PlaneGeometry g)

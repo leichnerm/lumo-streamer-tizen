@@ -10,6 +10,12 @@ namespace Service
         public string Host { get; private set; } = "";
         public int Port { get; private set; } = 19400;
         public int Priority { get; private set; } = 150;
+        public string Method { get; private set; } = "plane";
+        public int Width { get; private set; } = 320;
+        public int Height { get; private set; } = 180;
+        public int Fps { get; private set; } = 30;
+        public int IdleMs { get; private set; } = 300;
+        public int BlankMs { get; private set; } = 700;
         public string Origin => "Tizen Ambilight";
 
         public static HyperHdrSettings Load(string saved, string bundled)
@@ -41,6 +47,21 @@ namespace Service
             if (settings.Port < 1 || settings.Port > 65535) throw new FormatException("Порт от 1 до 65535");
             if (settings.Priority < HyperHdrProtocol.MinPriority || settings.Priority > HyperHdrProtocol.MaxPriority)
                 throw new FormatException("Приоритет от 50 до 250");
+            if (h.TryGetProperty("method", out var method))
+            {
+                settings.Method = method.GetString();
+                if (settings.Method is not ("screen" or "plane" or "auto")) throw new FormatException("Метод захвата");
+                settings.Width = h.GetProperty("width").GetInt32();
+                settings.Height = settings.Width switch {
+                    64 => 36, 128 => 72, 160 => 90, 240 => 136, 320 => 180, 480 => 270, 960 => 540,
+                    _ => throw new FormatException("Разрешение захвата")
+                };
+                settings.Fps = h.GetProperty("fps").GetInt32();
+                settings.IdleMs = h.GetProperty("idleMs").GetInt32();
+                settings.BlankMs = h.GetProperty("blankMs").GetInt32();
+                if (settings.Fps < 0 || settings.Fps > 60 || settings.IdleMs < 50 || settings.IdleMs > 1000 ||
+                    settings.BlankMs < 0 || settings.BlankMs > 5000) throw new FormatException("Недопустимый интервал");
+            }
             return settings;
         }
 
@@ -52,6 +73,11 @@ namespace Service
             w.WriteString("host", Host);
             w.WriteNumber("port", Port);
             w.WriteNumber("priority", Priority);
+            w.WriteString("method", Method);
+            w.WriteNumber("width", Width);
+            w.WriteNumber("fps", Fps);
+            w.WriteNumber("idleMs", IdleMs);
+            w.WriteNumber("blankMs", BlankMs);
             w.WriteEndObject();
             w.WriteEndObject();
         }

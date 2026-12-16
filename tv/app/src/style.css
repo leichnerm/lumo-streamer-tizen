@@ -15,3 +15,10 @@ button { justify-content: center; font-weight: 600; }
 .focused { outline: 4px solid #69e2ce; }
 button.focused { background: #69e2ce; color: #091829; }
 .editing .out-input { outline: 3px solid white; }
+h1 { margin-bottom: 32px; }
+strong { margin-top: 30px; }
+button { margin-bottom: 12px; padding: 15px 26px; }
+button.choice { justify-content: space-between; text-align: left; font-size: 27px; padding: 10px 24px; }
+.choice .out-field-hint { font-size: 19px; font-weight: 400; }
+.choice.focused .out-field-hint { color: #18433e; }
+.error { max-height: 165px; overflow: hidden; }

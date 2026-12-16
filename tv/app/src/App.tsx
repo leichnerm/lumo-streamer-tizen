@@ -1,6 +1,24 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Field } from './Field';
-import type { ServiceApi, ServiceLink } from './data/api';
+import type { ServiceApi, ServiceLink, Tuning } from './data/api';
+
+const defaults: Tuning = { method: 'plane', width: 320, fps: 30, idleMs: 300, blankMs: 700 };
+const methods = { plane: 'Video Plane', screen: 'Capture Screen', auto: 'Авто' };
+const options: { id: keyof Tuning; label: string; values: (string | number)[]; hint: string }[] = [
+  { id: 'method', label: 'Метод', values: ['plane', 'screen', 'auto'], hint: 'Авто сравнивает два метода при запуске' },
+  { id: 'width', label: 'Запрос', values: [64, 128, 160, 240, 320, 480, 960], hint: 'Телевизор может вернуть другой размер' },
+  { id: 'fps', label: 'Лимит FPS', values: [0, 5, 10, 12, 15, 20, 24, 25, 30, 50, 60], hint: 'Верхний предел частоты захвата' },
+  { id: 'idleMs', label: 'Опрос без видео', values: [50, 100, 200, 300, 500, 1000], hint: 'Интервал после серии пропусков' },
+  { id: 'blankMs', label: 'Чёрный кадр', values: [0, 200, 500, 700, 1000, 2000, 5000], hint: 'Задержка при потере видео' },
+];
+function display(t: Tuning, id: keyof Tuning) {
+  switch (id) {
+    case 'method': return methods[t.method];
+    case 'width': return t.width + ' × ' + (t.width === 240 ? 136 : t.width * 9 / 16);
+    case 'fps': return t.fps || 'Без лимита';
+    default: return t[id] + ' мс';
+  }
+}
 
 const fields = [
   ['host', 'Сервер', 'IPv4 или имя узла'],
@@ -15,6 +33,8 @@ const states: Record<string, string> = {
 export function App({ service }: { service?: ServiceApi }) {
   const [link, setLink] = useState<ServiceLink>({ kind: 'checking' });
   const [draft, setDraft] = useState({ host: '', port: '19400', priority: '150' });
+  const [experiments, setExperiments] = useState(false);
+  const [tuning, setTuning] = useState(defaults);
   const initialized = useRef(false);
   const [index, select] = useState(0);
   const [before, edit] = useState<string | null>(null);
@@ -31,6 +51,8 @@ export function App({ service }: { service?: ServiceApi }) {
       setLink(next);
       if (next.kind === 'up' && !initialized.current) {
         const h = next.status.outputs.hyperhdr;
+        const { method, width, fps, idleMs, blankMs } = h;
+        if (method) setTuning({ method, width, fps, idleMs, blankMs });
         setDraft({ host: h.host, port: String(h.port), priority: String(h.priority) });
         initialized.current = true;
       }
@@ -51,26 +73,45 @@ export function App({ service }: { service?: ServiceApi }) {
     return () => { clearInterval(timer); unsubscribe(); autoStart(); };
   }, [service]);
 
+  const rows = experiments ? options.length : fields.length;
+  const save = rows + 1;
+  const last = save + (experiments ? 1 : 0) + (connection ? 1 : 0);
+  const current = Math.min(index, last);
+
+  function cycle(i: number, step: number) {
+    if (!experiments || i < 1 || i > rows || busy) return;
+    const { id, values } = options[i - 1];
+    const pos = values.findIndex(v => v === tuning[id]);
+    setTuning({ ...tuning, [id]: values[(pos + step + values.length) % values.length] });
+    show('Изменения не сохранены');
+  }
+
   async function activate(i: number) {
     if (busy || before !== null) return;
     select(i);
-    show('');
-    if (i < fields.length) {
+    if (i === 0) { setExperiments(!experiments); return; }
+    if (i <= rows) {
+      if (experiments) return cycle(i, 1);
       initialized.current = true;
-      edit(draft[fields[i][0]]);
+      edit(draft[fields[i - 1][0]]);
       return;
     }
+    if (experiments && i === save + 1) {
+      setTuning(defaults);
+      return show('Настройки 1.4.5 выбраны. Нажмите «Применить»');
+    }
     if (!service) return show('Для запуска нужен телевизор Tizen');
+    show('');
     setBusy(true);
     try {
       if (!status) { await service.start(); return; }
-      if (i === 3 && (!draft.host.trim() || !/^\d+$/.test(draft.port) || !/^\d+$/.test(draft.priority)))
-        return show('Укажите сервер, числовой порт и приоритет');
-      const result = i === 3
-        ? await service.setOutputs({ enabled: true, host: draft.host.trim(), port: +draft.port, priority: +draft.priority })
+      if (i === save && (!draft.host.trim() || !/^\d+$/.test(draft.port) || !/^\d+$/.test(draft.priority)))
+        return show('Проверьте адрес и порт на странице «Сервер»');
+      const result = i === save
+        ? await service.setOutputs({ ...tuning, enabled: true, host: draft.host.trim(), port: +draft.port, priority: +draft.priority })
         : await service.command(paused ? 'resume' : 'pause');
       if (!result.ok) show(result.error || 'Ошибка команды');
-      else if (i === 3) show('Настройки сохранены');
+      else if (i === save) show(paused ? 'Сохранено. Для запуска выберите «Продолжить»' : 'Настройки применены');
     } catch (e) {
       show(String(e));
     } finally {
@@ -79,16 +120,21 @@ export function App({ service }: { service?: ServiceApi }) {
     }
   }
 
-  const last = connection ? 4 : 3;
-  const current = Math.min(index, last);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (before !== null) return;
       switch (e.keyCode) {
         case 38: select(Math.max(0, current - 1)); break;
         case 40: select(Math.min(last, current + 1)); break;
+        case 37: case 39:
+          if (current === 0) setExperiments(!experiments);
+          else cycle(current, e.keyCode === 37 ? -1 : 1);
+          break;
         case 13: if (!e.repeat) void activate(current); break;
-        case 27: case 8: case 10009: window.tizen?.application.getCurrentApplication().exit(); break;
+        case 27: case 8: case 10009:
+          if (experiments) { setExperiments(false); select(0); }
+          else window.tizen?.application.getCurrentApplication().exit();
+          break;
         default: return;
       }
       e.preventDefault();
@@ -97,32 +143,43 @@ export function App({ service }: { service?: ServiceApi }) {
     return () => document.removeEventListener('keydown', key);
   });
 
+  const action = (i: number, label: string) => <button type="button" tabIndex={-1}
+    disabled={busy} class={current === i ? 'focused' : ''} onClick={() => activate(i)}>{label}</button>;
+
   return <main>
     <section>
-      <small>TIZEN  /  ВИДЕОЗАХВАТ</small>
+      <small>TIZEN  /  ЭКСПЕРИМЕНТЫ  1.4.6</small>
       <h1>HyperHDR</h1>
       <h2>{!service ? 'Предпросмотр' : !status ? 'Ожидание службы' : !connection ? 'Не настроено'
         : connection.connected ? connection.replies ? 'Подключено' : 'Ожидание ответа' : 'Подключение…'}</h2>
       <p>{connection && capture ? states[capture.state] : 'Укажите адрес сервера HyperHDR'}</p>
       <strong>{capture?.fps ?? 0} FPS</strong>
       <p>64 × 36  ·  RGB  ·  FlatBuffers</p>
+      {capture?.method && <p>Метод · {capture.method}{capture.code ? ' · код ' + capture.code : ''}</p>}
+      {capture?.comparison && <p>{capture.comparison}</p>}
       {capture && <p>Запрос {capture.requestWidth}×{capture.requestHeight} · Получено {capture.width ? capture.width + '×' + capture.height : '—'}</p>}
       {capture?.sample && <p>Последний замер<br />{capture.sample}</p>}
       <p class="error">{capture?.error || (!connection?.connected && connection?.lastError) || (link.kind === 'down' && link.detail)}</p>
     </section>
     <section>
-      {fields.map(([id, label, hint], i) => <Field key={id} id={id} label={label} hint={hint} numeric={i > 0}
-        value={draft[id]} focused={current === i} editing={current === i && before !== null}
+      {action(0, experiments ? '‹  Сервер     /     ЗАХВАТ' : 'СЕРВЕР     /     Захват  ›')}
+      {experiments ? options.map(({ id, label, hint }, i) =>
+        <button key={id} tabIndex={-1} class={'choice' + (current === i + 1 ? ' focused' : '')}
+          onClick={() => activate(i + 1)}>
+          <span>{label}<span class="out-field-hint">{hint}</span></span>
+          <span>‹　{display(tuning, id)}　›</span>
+        </button>) : fields.map(([id, label, hint], i) => <Field key={id} id={id} label={label} hint={hint} numeric={i > 0}
+        value={draft[id]} focused={current === i + 1} editing={current === i + 1 && before !== null}
         onInput={value => setDraft({ ...draft, [id]: value })}
         onEnd={how => {
           if (how === 'cancel' && before !== null) setDraft({ ...draft, [id]: before });
           edit(null);
-          if (how === 'up' || how === 'down') select(Math.max(0, i + (how === 'up' ? -1 : 1)));
+          if (how === 'up' || how === 'down') select(i + (how === 'up' ? 0 : 2));
         }} />)}
-      {[service && !status ? 'Запустить службу' : 'Сохранить и подключить', ...(connection ? [paused ? 'Продолжить' : 'Пауза'] : [])]
-        .map((label, i) => <button key={i} tabIndex={-1} disabled={busy} class={current === i + 3 ? 'focused' : ''}
-          onClick={() => activate(i + 3)}>{label}</button>)}
-      <p aria-live="polite">{message || '↑ ↓   Выбор     ·     OK   Изменить     ·     Назад   Выход'}</p>
+      {action(save, service && !status ? 'Запустить службу' : 'Применить и сохранить')}
+      {experiments && action(save + 1, 'Вернуть параметры захвата 1.4.5')}
+      {connection && action(last, paused ? 'Продолжить' : 'Пауза')}
+      <p aria-live="polite">{message || '↑ ↓  Выбор    ·    ← →  Изменить    ·    OK  Подтвердить'}</p>
     </section>
   </main>;
 }

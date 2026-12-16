@@ -12,6 +12,7 @@ namespace Service
         private CaptureLoop _capture;
 
         private SecVideoPlane _videoPlane;
+        private ScreenCapture _screen;
         private CaptureFailure _videoPlaneFailure;
         private string _videoPlaneError;
         private readonly CaptureStatus _captureStatus = new CaptureStatus();
@@ -52,15 +53,59 @@ namespace Service
                 token.WaitHandle.WaitOne();
                 return true;
             }
+            var settings = output.Settings;
+            var timing = new VideoPlaneCapture.Timing {
+                Width = settings.Width, Height = settings.Height,
+                FrameMs = settings.Fps == 0 ? 0 : (int)Math.Round(1000.0 / settings.Fps),
+                IdleMs = settings.IdleMs, BlankAfterMs = settings.BlankMs
+            };
             _captureStatus.Starting();
-            if (_videoPlane == null && _videoPlaneError == null)
+            bool auto = settings.Method == "auto";
+            bool screen = settings.Method == "screen";
+            _captureStatus.Source(auto ? "Авто" : screen ? "Capture Screen" : "Video Plane", timing.Width, timing.Height);
+
+            if (!screen && _videoPlane == null && _videoPlaneError == null)
                 _videoPlane = SecVideoPlane.Load(DirectoryInfo.Resource, SendLog, out _videoPlaneFailure, out _videoPlaneError);
-            if (_videoPlane == null)
+            string screenError = null;
+            if (auto || screen)
+            {
+                try { _screen ??= ScreenCapture.Load(); }
+                catch (Exception ex) { screenError = ex.Message; }
+            }
+            if (!auto && screen && _screen == null)
+            {
+                _captureStatus.Failed(CaptureFailure.Library, screenError);
+                return false;
+            }
+            if (!screen && _videoPlane == null && (!auto || _screen == null))
             {
                 _captureStatus.Failed(_videoPlaneFailure, _videoPlaneError);
                 return false;
             }
-            return VideoPlaneCapture.Run(_videoPlane, output.Offer, SendLog, _captureStatus, token);
+
+            if (auto)
+            {
+                while (!token.IsCancellationRequested)
+                {
+                    var planeMs = VideoPlaneCapture.Measure(_videoPlane, timing, token, out string a);
+                    double screenMs;
+                    string b;
+                    try { screenMs = VideoPlaneCapture.Measure(_screen, timing, token, out b); }
+                    catch (Exception ex) { b = ex.Message; screenMs = double.PositiveInfinity; }
+                    if (token.IsCancellationRequested) return true;
+                    string report = $"Plane: {(_videoPlane == null ? "недоступен" : a)} · Screen: {screenError ?? b}";
+                    if (!double.IsInfinity(planeMs) || !double.IsInfinity(screenMs))
+                    {
+                        screen = screenMs < planeMs;
+                        _captureStatus.Source(screen ? "Capture Screen" : "Video Plane", timing.Width, timing.Height, report);
+                        break;
+                    }
+                    _captureStatus.Source("Авто", timing.Width, timing.Height, report);
+                    _captureStatus.NoVideo(false);
+                    token.WaitHandle.WaitOne(Math.Max(300, timing.IdleMs));
+                }
+            }
+            return VideoPlaneCapture.Run(screen ? _screen : _videoPlane, output.Offer, SendLog, _captureStatus, token, timing);
         }
 
         private void Apply(HyperHdrSettings settings)

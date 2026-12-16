@@ -119,7 +119,8 @@ namespace Service
         {
             var random = new Random(42);
             foreach (var g in new[] { new PlaneGeometry(960, 540, 960, 960),
-                new PlaneGeometry(864, 480, 896, 1024), new PlaneGeometry(64, 64, 64, 64) })
+                new PlaneGeometry(864, 480, 896, 1024), new PlaneGeometry(64, 64, 64, 64),
+                new PlaneGeometry(64, 36, 64, 64), new PlaneGeometry(160, 90, 160, 160) })
             {
                 var y = new byte[g.YPitch * g.H];
                 var c = new byte[g.CPitch * g.H / 2];
@@ -148,7 +149,15 @@ namespace Service
             var settings = HyperHdrSettings.Parse(json);
             var saved = StatusJson.Build(settings.WriteJson);
             Check(!saved.Contains("esp32") && HyperHdrSettings.Parse(saved).Host == "192.168.1.11", "migrate saved target");
+            Check(settings.Method == "plane" && settings.Width == 320 && settings.Fps == 30, "legacy capture defaults");
+            var tuned = saved.Replace("plane", "screen").Replace("320", "160");
+            var restored = HyperHdrSettings.Parse(StatusJson.Build(HyperHdrSettings.Parse(tuned).WriteJson));
+            Check(restored.Method == "screen" && restored.Width == 160 && restored.Height == 90, "screen settings round trip");
             var target = new Target();
+            Check(JsonDocument.Parse(ServiceCommands.Execute("set-outputs", tuned.Replace("160", "161"), target)).RootElement.GetProperty("error").GetString().Contains("Разрешение")
+                && target.Settings == null, "reject unsupported capture size");
+            Check(JsonDocument.Parse(ServiceCommands.Execute("set-outputs", tuned.Replace("screen", "unknown"), target)).RootElement.GetProperty("error").GetString().Contains("Метод")
+                && target.Settings == null, "reject unknown method");
             var reply = ServiceCommands.Handle("42", "set-outputs", saved, target);
             Check(reply.Id == "42" && JsonDocument.Parse(reply.Result).RootElement.GetProperty("ok").GetBoolean()
                 && target.Settings.Port == 19400, "set-outputs echoes id and applies the saved target");
