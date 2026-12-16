@@ -68,8 +68,13 @@ namespace Service
             if (_blocked) throw new InvalidOperationException("Capture Screen отключён после ошибки буфера");
             _header.Data.Clear();
             var ptr = _header.Pointer;
-            Marshal.WriteInt32(ptr, 0, _y.Data.Length);
-            Marshal.WriteInt32(ptr, 4, _uv.Data.Length);
+            // Test the caller-sized NV12 layout from lowryn/HyperTizen#2 only
+            // below the smallest full-frame size observed on LS03A. Retain the
+            // large physical allocations and guards if firmware ignores the sizes.
+            bool small = width < 240;
+            int pixels = checked(width * height);
+            Marshal.WriteInt32(ptr, 0, small ? pixels : _y.Data.Length);
+            Marshal.WriteInt32(ptr, 4, small ? pixels / 2 : _uv.Data.Length);
             Marshal.WriteIntPtr(ptr, 16, _y.Pointer);
             Marshal.WriteIntPtr(ptr, 20, _uv.Pointer);
             int rc = _call(width, height, ptr);
@@ -85,6 +90,8 @@ namespace Service
             if (Marshal.ReadInt32(ptr, 24) != 0 || (w & 1) != 0 || (h & 1) != 0 ||
                 w < Nv12.MinW || w > Nv12.MaxW || h < Nv12.MinH || h > Nv12.MaxH)
                 throw new InvalidOperationException($"Capture Screen: неизвестный формат {w}×{h}");
+            if (small && w * h > pixels)
+                throw new InvalidOperationException($"Capture Screen: ответ {w}×{h} превышает запрос. Выберите 240×136");
             yp = cp = w;
             return 0;
         }

@@ -120,7 +120,9 @@ namespace Service
             var random = new Random(42);
             foreach (var g in new[] { new PlaneGeometry(960, 540, 960, 960),
                 new PlaneGeometry(864, 480, 896, 1024), new PlaneGeometry(64, 64, 64, 64),
-                new PlaneGeometry(64, 36, 64, 64), new PlaneGeometry(160, 90, 160, 160) })
+                new PlaneGeometry(64, 36, 64, 64), new PlaneGeometry(160, 90, 160, 160),
+                new PlaneGeometry(192, 108, 192, 192), new PlaneGeometry(224, 126, 224, 224),
+                new PlaneGeometry(240, 136, 240, 240) })
             {
                 var y = new byte[g.YPitch * g.H];
                 var c = new byte[g.CPitch * g.H / 2];
@@ -151,6 +153,8 @@ namespace Service
             Check(!saved.Contains("esp32") && HyperHdrSettings.Parse(saved).Host == "192.168.1.11", "migrate saved target");
             Check(settings.Method == "plane" && settings.Width == 320 && settings.Fps == 30, "legacy capture defaults");
             var tuned = saved.Replace("plane", "screen").Replace("320", "160");
+            Check(HyperHdrSettings.Parse(tuned.Replace("160", "192")).Height == 108 &&
+                HyperHdrSettings.Parse(tuned.Replace("160", "224")).Height == 126, "intermediate capture sizes");
             var restored = HyperHdrSettings.Parse(StatusJson.Build(HyperHdrSettings.Parse(tuned).WriteJson));
             Check(restored.Method == "screen" && restored.Width == 160 && restored.Height == 90, "screen settings round trip");
             var target = new Target();

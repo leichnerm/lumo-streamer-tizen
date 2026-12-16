@@ -6,7 +6,7 @@ const defaults: Tuning = { method: 'plane', width: 320, fps: 30, idleMs: 300, bl
 const methods = { plane: 'Video Plane', screen: 'Capture Screen', auto: 'Авто' };
 const options: { id: keyof Tuning; label: string; values: (string | number)[]; hint: string }[] = [
   { id: 'method', label: 'Метод', values: ['plane', 'screen', 'auto'], hint: 'Авто сравнивает два метода при запуске' },
-  { id: 'width', label: 'Запрос', values: [64, 128, 160, 240, 320, 480, 960], hint: 'Телевизор может вернуть другой размер' },
+  { id: 'width', label: 'Запрос', values: [64, 128, 160, 192, 224, 240, 320, 480, 960], hint: 'Телевизор может вернуть другой размер' },
   { id: 'fps', label: 'Лимит FPS', values: [0, 5, 10, 12, 15, 20, 24, 25, 30, 50, 60], hint: 'Верхний предел частоты захвата' },
   { id: 'idleMs', label: 'Опрос без видео', values: [50, 100, 200, 300, 500, 1000], hint: 'Интервал после серии пропусков' },
   { id: 'blankMs', label: 'Чёрный кадр', values: [0, 200, 500, 700, 1000, 2000, 5000], hint: 'Задержка при потере видео' },
@@ -148,7 +148,7 @@ export function App({ service }: { service?: ServiceApi }) {
 
   return <main>
     <section>
-      <small>TIZEN  /  ЭКСПЕРИМЕНТЫ  1.4.6</small>
+      <small>TIZEN  /  ЭКСПЕРИМЕНТЫ  1.4.7</small>
       <h1>HyperHDR</h1>
       <h2>{!service ? 'Предпросмотр' : !status ? 'Ожидание службы' : !connection ? 'Не настроено'
         : connection.connected ? connection.replies ? 'Подключено' : 'Ожидание ответа' : 'Подключение…'}</h2>
@@ -166,7 +166,8 @@ export function App({ service }: { service?: ServiceApi }) {
       {experiments ? options.map(({ id, label, hint }, i) =>
         <button key={id} tabIndex={-1} class={'choice' + (current === i + 1 ? ' focused' : '')}
           onClick={() => activate(i + 1)}>
-          <span>{label}<span class="out-field-hint">{hint}</span></span>
+          <span>{label}<span class="out-field-hint">{id === 'width' && tuning.method !== 'plane' && tuning.width < 240
+            ? 'Возможна обрезка 4K. Для полного кадра — 240×136' : hint}</span></span>
           <span>‹　{display(tuning, id)}　›</span>
         </button>) : fields.map(([id, label, hint], i) => <Field key={id} id={id} label={label} hint={hint} numeric={i > 0}
         value={draft[id]} focused={current === i + 1} editing={current === i + 1 && before !== null}

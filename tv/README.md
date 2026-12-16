@@ -11,7 +11,12 @@ then exits the launcher. Streaming continues in the background.
 * Capture Screen uses the experimental ARM32 Tizen 6.0 interface described in
   [HyperTizen #2](https://github.com/lowryn/HyperTizen/pull/2) and
   [upstream #55](https://github.com/exzos28/tizen-os-ambilight/pull/55).
-  Start with 160×90. This private interface can fail or crash on incompatible firmware.
+  On QE50LS03AAUXCE start at 240×136. This gave 10–12 FPS with the full
+  picture. Below this size the TV may crop 4K video. Version 1.4.7 tests
+  exact NV12 byte counts for smaller requests while keeping full allocations.
+  Compare 224×126, 192×108 and 160×90 on the same scene. Check all four
+  corners in HyperHDR since a successful call can still return a crop.
+  This private interface can fail or crash on incompatible firmware.
 * Авто compares up to six sequential reads per method, including conversion time,
   and selects the faster valid source. Repeat by applying again or resuming.
   Compare on the same video. Menu capture may differ from playback.

@@ -53,7 +53,7 @@ namespace Service
                 if (settings.Method is not ("screen" or "plane" or "auto")) throw new FormatException("Метод захвата");
                 settings.Width = h.GetProperty("width").GetInt32();
                 settings.Height = settings.Width switch {
-                    64 => 36, 128 => 72, 160 => 90, 240 => 136, 320 => 180, 480 => 270, 960 => 540,
+                    64 => 36, 128 => 72, 160 => 90, 192 => 108, 224 => 126, 240 => 136, 320 => 180, 480 => 270, 960 => 540,
                     _ => throw new FormatException("Разрешение захвата")
                 };
                 settings.Fps = h.GetProperty("fps").GetInt32();
