@@ -23,14 +23,14 @@ namespace Service
             foreach (var path in new[] { saved, bundled })
             {
                 if (!File.Exists(path)) continue;
-                try { return Parse(File.ReadAllText(path)); }
+                try { return Parse(File.ReadAllText(path), migrate: true); }
                 catch (Exception e) { Console.Error.WriteLine(e.Message); }
             }
             return new HyperHdrSettings();
         }
 
         // Older saved files may contain extra sections. Only read the HyperHDR target.
-        public static HyperHdrSettings Parse(string json)
+        public static HyperHdrSettings Parse(string json, bool migrate = false)
         {
             using var doc = JsonDocument.Parse(json, new JsonDocumentOptions {
                 CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true
@@ -52,8 +52,10 @@ namespace Service
                 settings.Method = method.GetString();
                 if (settings.Method is not ("screen" or "plane" or "auto")) throw new FormatException("Метод захвата");
                 settings.Width = h.GetProperty("width").GetInt32();
+                // Preserve the server and capture method from older TV settings.
+                if (migrate && settings.Width is 64 or 128 or 160 or 192 or 224) settings.Width = 240;
                 settings.Height = settings.Width switch {
-                    64 => 36, 128 => 72, 160 => 90, 192 => 108, 224 => 126, 240 => 136, 320 => 180, 480 => 270, 960 => 540,
+                    240 => 136, 320 => 180, 480 => 270, 960 => 540,
                     _ => throw new FormatException("Разрешение захвата")
                 };
                 settings.Fps = h.GetProperty("fps").GetInt32();

@@ -152,13 +152,21 @@ namespace Service
             var saved = StatusJson.Build(settings.WriteJson);
             Check(!saved.Contains("esp32") && HyperHdrSettings.Parse(saved).Host == "192.168.1.11", "migrate saved target");
             Check(settings.Method == "plane" && settings.Width == 320 && settings.Fps == 30, "legacy capture defaults");
-            var tuned = saved.Replace("plane", "screen").Replace("320", "160");
-            Check(HyperHdrSettings.Parse(tuned.Replace("160", "192")).Height == 108 &&
-                HyperHdrSettings.Parse(tuned.Replace("160", "224")).Height == 126, "intermediate capture sizes");
+            var tuned = saved.Replace("plane", "screen").Replace("320", "240");
+            foreach (int width in new[] { 64, 128, 160, 192, 224 })
+            {
+                var old = tuned.Replace("240", width.ToString());
+                var migrated = HyperHdrSettings.Parse(old, migrate: true);
+                Check(migrated.Width == 240 && migrated.Height == 136 && migrated.Method == "screen" &&
+                    migrated.Host == settings.Host && migrated.Enabled, $"migrate {width} without losing target");
+                var rejected = new Target();
+                ServiceCommands.Execute("set-outputs", old, rejected);
+                Check(rejected.Settings == null, $"reject new requests below minimum ({width})");
+            }
             var restored = HyperHdrSettings.Parse(StatusJson.Build(HyperHdrSettings.Parse(tuned).WriteJson));
-            Check(restored.Method == "screen" && restored.Width == 160 && restored.Height == 90, "screen settings round trip");
+            Check(restored.Method == "screen" && restored.Width == 240 && restored.Height == 136, "screen settings round trip");
             var target = new Target();
-            Check(JsonDocument.Parse(ServiceCommands.Execute("set-outputs", tuned.Replace("160", "161"), target)).RootElement.GetProperty("error").GetString().Contains("Разрешение")
+            Check(JsonDocument.Parse(ServiceCommands.Execute("set-outputs", tuned.Replace("240", "241"), target)).RootElement.GetProperty("error").GetString().Contains("Разрешение")
                 && target.Settings == null, "reject unsupported capture size");
             Check(JsonDocument.Parse(ServiceCommands.Execute("set-outputs", tuned.Replace("screen", "unknown"), target)).RootElement.GetProperty("error").GetString().Contains("Метод")
                 && target.Settings == null, "reject unknown method");

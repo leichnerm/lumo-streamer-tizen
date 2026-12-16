@@ -6,7 +6,7 @@ const defaults: Tuning = { method: 'plane', width: 320, fps: 30, idleMs: 300, bl
 const methods = { plane: 'Video Plane', screen: 'Capture Screen', auto: 'Авто' };
 const options: { id: keyof Tuning; label: string; values: (string | number)[]; hint: string }[] = [
   { id: 'method', label: 'Метод', values: ['plane', 'screen', 'auto'], hint: 'Авто сравнивает два метода при запуске' },
-  { id: 'width', label: 'Запрос', values: [64, 128, 160, 192, 224, 240, 320, 480, 960], hint: 'Телевизор может вернуть другой размер' },
+  { id: 'width', label: 'Запрос', values: [240, 320, 480, 960], hint: 'Телевизор может вернуть другой размер' },
   { id: 'fps', label: 'Лимит FPS', values: [0, 5, 10, 12, 15, 20, 24, 25, 30, 50, 60], hint: 'Верхний предел частоты захвата' },
   { id: 'idleMs', label: 'Опрос без видео', values: [50, 100, 200, 300, 500, 1000], hint: 'Интервал после серии пропусков' },
   { id: 'blankMs', label: 'Чёрный кадр', values: [0, 200, 500, 700, 1000, 2000, 5000], hint: 'Задержка при потере видео' },
@@ -33,7 +33,7 @@ const states: Record<string, string> = {
 export function App({ service }: { service?: ServiceApi }) {
   const [link, setLink] = useState<ServiceLink>({ kind: 'checking' });
   const [draft, setDraft] = useState({ host: '', port: '19400', priority: '150' });
-  const [experiments, setExperiments] = useState(false);
+  const [capturePage, setCapturePage] = useState(false);
   const [tuning, setTuning] = useState(defaults);
   const initialized = useRef(false);
   const [index, select] = useState(0);
@@ -73,13 +73,13 @@ export function App({ service }: { service?: ServiceApi }) {
     return () => { clearInterval(timer); unsubscribe(); autoStart(); };
   }, [service]);
 
-  const rows = experiments ? options.length : fields.length;
+  const rows = capturePage ? options.length : fields.length;
   const save = rows + 1;
-  const last = save + (experiments ? 1 : 0) + (connection ? 1 : 0);
+  const last = save + (capturePage ? 1 : 0) + (connection ? 1 : 0);
   const current = Math.min(index, last);
 
   function cycle(i: number, step: number) {
-    if (!experiments || i < 1 || i > rows || busy) return;
+    if (!capturePage || i < 1 || i > rows || busy) return;
     const { id, values } = options[i - 1];
     const pos = values.findIndex(v => v === tuning[id]);
     setTuning({ ...tuning, [id]: values[(pos + step + values.length) % values.length] });
@@ -89,16 +89,16 @@ export function App({ service }: { service?: ServiceApi }) {
   async function activate(i: number) {
     if (busy || before !== null) return;
     select(i);
-    if (i === 0) { setExperiments(!experiments); return; }
+    if (i === 0) { setCapturePage(!capturePage); return; }
     if (i <= rows) {
-      if (experiments) return cycle(i, 1);
+      if (capturePage) return cycle(i, 1);
       initialized.current = true;
       edit(draft[fields[i - 1][0]]);
       return;
     }
-    if (experiments && i === save + 1) {
+    if (capturePage && i === save + 1) {
       setTuning(defaults);
-      return show('Настройки 1.4.5 выбраны. Нажмите «Применить»');
+      return show('Выбраны настройки по умолчанию. Нажмите «Применить»');
     }
     if (!service) return show('Для запуска нужен телевизор Tizen');
     show('');
@@ -127,12 +127,12 @@ export function App({ service }: { service?: ServiceApi }) {
         case 38: select(Math.max(0, current - 1)); break;
         case 40: select(Math.min(last, current + 1)); break;
         case 37: case 39:
-          if (current === 0) setExperiments(!experiments);
+          if (current === 0) setCapturePage(!capturePage);
           else cycle(current, e.keyCode === 37 ? -1 : 1);
           break;
         case 13: if (!e.repeat) void activate(current); break;
         case 27: case 8: case 10009:
-          if (experiments) { setExperiments(false); select(0); }
+          if (capturePage) { setCapturePage(false); select(0); }
           else window.tizen?.application.getCurrentApplication().exit();
           break;
         default: return;
@@ -148,7 +148,7 @@ export function App({ service }: { service?: ServiceApi }) {
 
   return <main>
     <section>
-      <small>TIZEN  /  ЭКСПЕРИМЕНТЫ  1.4.7</small>
+      <small>TIZEN  /  ВИДЕОЗАХВАТ  1.4.8</small>
       <h1>HyperHDR</h1>
       <h2>{!service ? 'Предпросмотр' : !status ? 'Ожидание службы' : !connection ? 'Не настроено'
         : connection.connected ? connection.replies ? 'Подключено' : 'Ожидание ответа' : 'Подключение…'}</h2>
@@ -162,12 +162,11 @@ export function App({ service }: { service?: ServiceApi }) {
       <p class="error">{capture?.error || (!connection?.connected && connection?.lastError) || (link.kind === 'down' && link.detail)}</p>
     </section>
     <section>
-      {action(0, experiments ? '‹  Сервер     /     ЗАХВАТ' : 'СЕРВЕР     /     Захват  ›')}
-      {experiments ? options.map(({ id, label, hint }, i) =>
+      {action(0, capturePage ? '‹  Сервер     /     ЗАХВАТ' : 'СЕРВЕР     /     Захват  ›')}
+      {capturePage ? options.map(({ id, label, hint }, i) =>
         <button key={id} tabIndex={-1} class={'choice' + (current === i + 1 ? ' focused' : '')}
           onClick={() => activate(i + 1)}>
-          <span>{label}<span class="out-field-hint">{id === 'width' && tuning.method !== 'plane' && tuning.width < 240
-            ? 'Возможна обрезка 4K. Для полного кадра — 240×136' : hint}</span></span>
+          <span>{label}<span class="out-field-hint">{hint}</span></span>
           <span>‹　{display(tuning, id)}　›</span>
         </button>) : fields.map(([id, label, hint], i) => <Field key={id} id={id} label={label} hint={hint} numeric={i > 0}
         value={draft[id]} focused={current === i + 1} editing={current === i + 1 && before !== null}
@@ -178,7 +177,7 @@ export function App({ service }: { service?: ServiceApi }) {
           if (how === 'up' || how === 'down') select(i + (how === 'up' ? 0 : 2));
         }} />)}
       {action(save, service && !status ? 'Запустить службу' : 'Применить и сохранить')}
-      {experiments && action(save + 1, 'Вернуть параметры захвата 1.4.5')}
+      {capturePage && action(save + 1, 'Вернуть настройки захвата по умолчанию')}
       {connection && action(last, paused ? 'Продолжить' : 'Пауза')}
       <p aria-live="polite">{message || '↑ ↓  Выбор    ·    ← →  Изменить    ·    OK  Подтвердить'}</p>
     </section>

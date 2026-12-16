@@ -117,12 +117,12 @@ namespace Service
         private static void VideoPlaneLoopTests()
         {
             using var stop = new CancellationTokenSource();
-            var probe = new FakePlane(new[] { 0 }, (160, 90), stop, 10);
-            var timing = new VideoPlaneCapture.Timing { Width = 160, Height = 90 };
+            var probe = new FakePlane(new[] { 0 }, (240, 136), stop, 10);
+            var timing = new VideoPlaneCapture.Timing { Width = 240, Height = 136 };
             double ms = VideoPlaneCapture.Measure(probe, timing, stop.Token, out string info);
-            Check(double.IsFinite(ms) && info.Contains("160×90") && probe.Calls == 6 &&
-                probe.Requests.TrueForAll(r => r == "160x90"), "auto measures six frames at chosen size");
-            var unavailable = new FakePlane(new[] { -4 }, (160, 90), stop, 10);
+            Check(double.IsFinite(ms) && info.Contains("240×136") && probe.Calls == 6 &&
+                probe.Requests.TrueForAll(r => r == "240x136"), "auto measures six frames at chosen size");
+            var unavailable = new FakePlane(new[] { -4 }, (240, 136), stop, 10);
             Check(double.IsInfinity(VideoPlaneCapture.Measure(unavailable, timing, stop.Token, out _)),
                 "auto excludes protected video");
             var r = RunPlane(new[] { 0, 0, 0 }, (960, 540), 3);
