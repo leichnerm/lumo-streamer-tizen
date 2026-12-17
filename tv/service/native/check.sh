@@ -1,7 +1,7 @@
 #!/bin/sh
 # Checks the libtzcapturec.so stub (default ../res/libtzcapturec.so): a 32-bit ARM soft-float shared
 # object named libtzcapturec.so that exports exactly the three TZCAPTURE_* functions and needs no
-# other library. Run by build.sh and by CI. Needs llvm-readelf, or binutils' readelf.
+# other library. Run by build.sh. Needs llvm-readelf, or binutils' readelf.
 set -eu
 cd "$(dirname "$0")"
 so="${1:-../res/libtzcapturec.so}"

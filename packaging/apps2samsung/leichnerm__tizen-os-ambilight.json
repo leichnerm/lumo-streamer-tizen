@@ -4,7 +4,7 @@
   "category": "tools",
   "repo": "leichnerm/tizen-os-ambilight",
   "source": "release",
-  "branch": "feat/tv-video-plane-capture",
+  "branch": "main",
   "assets": [
     { "match": "^lumo-streamer-v.*[.]wgt$", "output_name": "LumoStreamer.wgt" }
   ]

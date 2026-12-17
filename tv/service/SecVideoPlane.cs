@@ -8,8 +8,7 @@ namespace Service
     // The TV's video plane through Samsung's software capture, secvideo_api_capture_video_main in
     // libvideo-capture: the call Samsung's own Hue Sync support (Tizen.TV.System.ContentAnalysis,
     // SwCaptureControl) makes, with full-size buffers even for smaller requests.
-    // docs/RESEARCH.md has the
-    // background; the libtzcapturec stub idea comes from TizenAmbilight (MIT,
+    // The libtzcapturec stub idea comes from TizenAmbilight (MIT,
     // github.com/RitwickVerma/TizenAmbilight, PR #17 and issue #2).
     //
     // Loading (Load), each step logged:

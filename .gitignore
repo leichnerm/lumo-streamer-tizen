@@ -55,7 +55,7 @@ env/
 .DS_Store
 Thumbs.db
 
-# === Node (changesets tooling at the repo root) ===
+# === Node ===
 node_modules/
 
 # === TV package (tv/scripts/make_package.sh) ===

@@ -10,7 +10,7 @@ There is no authentication or encryption. An IP filter alone does not authentica
    next to `mod hyperhdr;` in `src/capture/mod.rs`. The module needs Rust
    edition 2024 with let chains. It uses only std.
 2. Add a selectable `Source::LumoUdp` and an IPv4 setting for the TV
-   (currently 192.168.0.54). Mirror this choice in the frontend and config
+   (for example 192.168.0.54). Mirror this choice in the frontend and config
    validation. Keep the existing HyperHDR TCP option. For a first local
    test you can instead temporarily route Source::HyperHdr to the new input.
 3. Add `Input::LumoUdp(lumo_udp::Receiver)`. In Input::open use
@@ -54,7 +54,7 @@ fn read_udp(
    Track output FPS, Frame::recovered and Frame::interpolated_blocks on Lumo.
    Apply the existing stale-source lighting policy if frames stop entirely.
 6. Start Lumo first. Allow inbound UDP/19400 on the receiving computer.
-   On the TV set the **server** IP to the Lumo host (previously 192.168.0.42),
+   On the TV set the **server** IP to the Lumo host (for example 192.168.0.42),
    choose Capture Screen, 240×136, unlimited FPS and enable **Коррекция потерь**.
    Apply and verify 240×136 on Lumo. Local send counts cannot confirm delivery.
    Monitor received FPS, stalls and dropped frames on the receiver.
@@ -106,13 +106,12 @@ C# encoder and run the cross-language tests.
 
 ```sh
 export PATH="$PWD/tv/.build-tools/dotnet:$PATH"
-(cd .github/tv-service-check/Tests && dotnet run -c Release)
+(cd tests/tv-service-check/Tests && dotnet run -c Release)
 rustc --edition 2024 --test tv/lumo/verify.rs -o /tmp/lumo-verify
 /tmp/lumo-verify
 ```
 
-In the standalone ZIP run the last two commands from its extracted root.
-The fixture files in .github/tv-service-check/Tests/out are synthetic.
+The fixture files in tests/tv-service-check/Tests/out are synthetic.
 lumo.udp contains 41 concatenated datagrams of 1248 bytes, lumo.nv12 is
 the 48960-byte expected image. Verify all single losses, multiple losses,
 duplicates, reordered packets, malformed headers, timeout and UDP loopback.

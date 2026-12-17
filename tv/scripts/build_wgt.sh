@@ -25,7 +25,7 @@ if ! dotnet --list-sdks 2>/dev/null | grep '^8\.' >/dev/null; then
 fi
 
 export TIZEN_DOCKER=1 TIZEN_SDK="$CACHE/data"
-# Use the same verified Ubuntu packages as the release workflow.
+# Verify the pinned Tizen SDK archives before extracting them.
 while read -r file sha; do
     archive="$CACHE/$file"
     if [[ ! -f "$archive" ]]; then

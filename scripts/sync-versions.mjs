@@ -1,13 +1,12 @@
 #!/usr/bin/env node
-// Copies the project version from the root package.json (bumped by changesets) into the TV
+// Copies the project version from the root package.json into the TV
 // app manifests, so both apps of the TV package carry the release version:
 //
 //   tv/ui/config.xml              <widget version="...">
 //   tv/service/tizen-manifest.xml <manifest version="...">
 //
-// Runs as part of `npm run version-packages`, so the "chore: release" PR bumps them too.
 //   node scripts/sync-versions.mjs           update the manifests
-//   node scripts/sync-versions.mjs --check   exit 1 if they differ (CI)
+//   node scripts/sync-versions.mjs --check   exit 1 if they differ
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';

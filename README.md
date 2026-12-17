@@ -1,101 +1,78 @@
-<img src="tv/app/public/assets/app-icon.svg" width="104" alt="">
+<img src="tv/app/public/assets/app-icon.svg" width="96" alt="">
 
 # Lumo Streamer
 
-Stream native NV12 video from Samsung Tizen TVs to Lumo over UDP.
+Приложение для телевизоров Samsung на Tizen. Захватывает видеокадры, убирает отступы в строках и передаёт изображение в Lumo по UDP. Кадры остаются в формате NV12 с тем разрешением, которое вернул телевизор.
 
-> See [TV setup and build](tv/README.md). The original project documentation below
-> describes the upstream firmware and launcher.
+![Главный экран Lumo Streamer](docs/home.png)
 
-## Tizen OS Ambilight (upstream)
+## Быстрый старт
 
-**Ambilight for Samsung TVs, straight from the video processor.** No HDMI splitter, no camera.
+1. Запустите на компьютере приёмник **Lumo UDP (LUM1)**. Разрешите ему принимать пакеты от телевизора на порту **19400/UDP**. В репозитории есть [модуль приёмника на Rust и инструкция по интеграции](tv/lumo/README.md).
+2. Соберите WGT по инструкции ниже. Включите режим разработчика на телевизоре и укажите IP компьютера с [Apps2Samsung](https://github.com/Apps2Samsung/Apps2Samsung).
+3. В Apps2Samsung выберите телевизор и установите файл `tv/release/lumo-streamer-v1.5.0.wgt` как локальный пакет. Apps2Samsung подпишет его для вашего телевизора.
+4. Откройте **Lumo Streamer**. В поле **Сервер** укажите IP или имя компьютера с Lumo и нажмите **Запустить**. Если приёмник использует другой порт, укажите его в **Настройках**.
 
-[![Release](https://img.shields.io/github/v/release/exzos28/tizen-os-ambilight?style=flat-square)](https://github.com/exzos28/tizen-os-ambilight/releases/latest) [![Build](https://img.shields.io/github/actions/workflow/status/exzos28/tizen-os-ambilight/build.yml?branch=main&style=flat-square&label=build)](https://github.com/exzos28/tizen-os-ambilight/actions/workflows/build.yml) [![License](https://img.shields.io/github/license/exzos28/tizen-os-ambilight?style=flat-square)](LICENSE)
+Телевизор и приёмник должны быть в доверенной локальной сети. Видеопоток передаётся без шифрования и аутентификации. Ограничьте входящий UDP-трафик адресом телевизора.
 
-![Ambilight in action](docs/media/demo.gif)
+## Управление
 
-> [!TIP]
-> **Want one behind your TV?** Follow the **[step-by-step build guide →](docs/BUILDING.md)**: parts, wiring, flashing and setup, with pictures. Already have HyperHDR and WLED or Hue? The guide covers that too, with no soldering.
+Служба автоматически запускает захват с сохранёнными настройками. Кнопка **Назад** закрывает интерфейс, а передача продолжается в фоне. Чтобы приостановить захват, выберите **Пауза**.
 
-## How it works
+На главном экране показана частота захвата на телевизоре. UDP не подтверждает доставку. Проверяйте частоту полученных кадров и потери в Lumo.
 
-```mermaid
-flowchart LR
-  subgraph TV["Samsung TV"]
-    direction TB
-    VP["Video processor<br/><small>measures edge colors after decoding, DRM too</small>"]
-    SVC["Service<br/><small>14 samples · ~7 fps</small>"]
-    APP["TV app<br/><small>on/off · brightness · status</small>"]
-    VP --> SVC
-    APP <-. MessagePort .-> SVC
-  end
-  PHONE["Phone<br/><small>controller web app</small>"]
-  ESP["ESP32<br/><small>interpolate · color-correct · smooth</small>"]
-  STRIP["LED strip<br/><small>WS2811 · 12 V</small>"]
-  HH["HyperHDR<br/><small>optional</small>"]
-  SVC -- "UDP frames" --> ESP
-  APP -- "HTTP" --> ESP
-  PHONE -- "HTTP" --> ESP
-  ESP --> STRIP
-  SVC -. "TCP" .-> HH
+В **Настройках** выбирайте строку кнопками ↑ ↓ и меняйте значение кнопками ← →. Нажмите OK для ввода адреса или порта. **Сохранить** применяет изменения, **Назад** отменяет их.
+
+<details>
+<summary>Настройки захвата</summary>
+
+![Настройки Lumo Streamer](docs/settings.png)
+
+| Параметр | По умолчанию | Как работает |
+|---|---|---|
+| Захват | Авто | При запуске сравнивает Video Plane и Capture Screen. Выбор конкретного метода пропускает сравнение. |
+| Разрешение | 240×136 | Размер запроса. Телевизор может вернуть более крупный кадр. |
+| Коррекция потерь | Вкл | Добавляет один пакет XOR на кадр. С ним приёмник может точно восстановить один потерянный пакет данных. |
+| Лимит FPS | Без лимита | Задаёт верхнюю границу частоты захвата. |
+| Опрос без видео | 300 мс | Интервал проверки после серии пропусков. |
+| Задержка до затемнения | 700 мс | Через это время без изображения служба начинает отправлять чёрные кадры. |
+
+</details>
+
+На Samsung The Frame **QE50LS03AAUXCE** для 4K HDR рекомендуем начать с **Capture Screen** и **240×136**. На этом телевизоре меньшие размеры приводили к обрезке. Совместимость зависит от модели, прошивки и источника видео. Защищённое видео может быть недоступно для захвата.
+
+## Сборка
+
+В корне проекта выполните одну команду.
+
+```sh
+npm run wgt
 ```
 
-The TV finds its controllers on its own. [Architecture](docs/ARCHITECTURE.md) · [Protocol](protocol/README.md) · [How the capture API was found](docs/RESEARCH.md)
+Нужны Node.js 22.16+ или 24, npm, Bash, Docker с поддержкой Linux amd64, Python 3, curl, shasum, rsync, zip и unzip. При первом запуске скрипт скачает инструменты Tizen и при необходимости .NET SDK 8 в `tv/.build-tools/`. На macOS он может запустить Docker Desktop автоматически.
 
-## Screens
+Готовый пакет и контрольная сумма появятся в `tv/release/`. Идентификатор приложения сохранён для обновления предыдущих версий. Для установки поверх старой версии используйте прежний сертификат автора.
 
-<p>
-  <img src="docs/media/tv-home@2x.png" width="49%" alt="TV app home: lighting switch, brightness, mode, style presets, status">
-  <img src="docs/media/tv-home-problem@2x.png" width="49%" alt="TV app when the controller stops answering: the problem and a Search now button on top">
-</p>
-<p>
-  <img src="docs/media/web-ui-home@2x.png" width="195" alt="Controller web app on a phone: lighting switch, brightness, mode and static colors, live status">
-  <img src="docs/media/web-ui-layout@2x.png" width="195" alt="Controller web app on a phone: strip layout with the sides in their preview colors, LEDs per side">
-</p>
+## Разработка
 
-## Supported TVs
+| Путь | Назначение |
+|---|---|
+| [tv/app](tv/app) | Интерфейс на Preact и TypeScript |
+| [tv/ui](tv/ui) | Манифест и значок приложения Tizen |
+| [tv/service](tv/service) | Фоновая служба захвата и отправки на C# |
+| [tv/lumo](tv/lumo) | Спецификация LUM1, приёмник и тесты Rust |
+| [tests](tests) | Проверки службы и генерация тестовых пакетов |
 
-The app installs on Tizen 5.5 and later (2020+ TVs). Capture also needs the picture-measurement hardware that Samsung opened for Hue Sync, so not every model has it.
+Для проверки службы и совместимости с приёмником нужны .NET SDK 8 и актуальная стабильная версия Rust. Телевизор не требуется.
 
-| Model | Year | Tizen | Status |
-|---|---|---|---|
-| S95H · S90H · S85H | 2026 | 9.0 – 10.0 | ✅ Confirmed support [#36](https://github.com/exzos28/tizen-os-ambilight/issues/36) [#35](https://github.com/exzos28/tizen-os-ambilight/issues/35) [#56](https://github.com/exzos28/tizen-os-ambilight/issues/56) |
-| QN90D · QN92D · Q60D · S85D | 2024 | 8.0 – 9.0 | ✅ Confirmed support [#46](https://github.com/exzos28/tizen-os-ambilight/issues/46) |
-| S90C | 2023 | 7.0 | ✅ Confirmed support [#15](https://github.com/exzos28/tizen-os-ambilight/issues/15) |
-| S95B | 2022 | 6.5 | ✅ Confirmed support [#14](https://github.com/exzos28/tizen-os-ambilight/issues/14) |
-| Q8FA | — | — | ✅ Confirmed support [#63](https://github.com/exzos28/tizen-os-ambilight/issues/63) |
-| BU8000 | 2022 | 6.5 | ⏳ Waiting for verification [#16](https://github.com/exzos28/tizen-os-ambilight/issues/16) |
-| AU9000 · AU7002 · AU7600 · Q60A | 2021 | 6.0 | ⏳ Waiting for verification [#54](https://github.com/exzos28/tizen-os-ambilight/issues/54) [#61](https://github.com/exzos28/tizen-os-ambilight/issues/61) [#45](https://github.com/exzos28/tizen-os-ambilight/issues/45) [#57](https://github.com/exzos28/tizen-os-ambilight/issues/57) |
-| Q90T · Q80T · TU8079 | 2020 | 5.5 | ⏳ Waiting for verification [#38](https://github.com/exzos28/tizen-os-ambilight/issues/38) [#62](https://github.com/exzos28/tizen-os-ambilight/issues/62) [#37](https://github.com/exzos28/tizen-os-ambilight/issues/37) |
-| Q6F | — | — | ⏳ Waiting for verification [#2](https://github.com/exzos28/tizen-os-ambilight/issues/2) |
-
-[Install the app](#install-the-tv-app) — its home screen tells you whether your TV works. [Report it](docs/CONTRIBUTING.md) either way.
-
-## Get started
-
-```mermaid
-flowchart LR
-  A["1 · Build<br/><small>ESP32 + strip + PSU</small>"] --> B["2 · Flash<br/><small>Wi-Fi via the ambilight-setup hotspot</small>"]
-  B --> C["3 · Calibrate<br/><small>in the controller's web app</small>"]
-  C --> D["4 · Install the TV app<br/><small>Apps2Samsung, or build it</small>"]
+```sh
+npm test
 ```
 
-**[Build guide](docs/BUILDING.md)** · [Hardware](docs/HARDWARE.md) · [Installation](docs/INSTALL.md) · [Latest release](https://github.com/exzos28/tizen-os-ambilight/releases/latest)
+Для проверки интерфейса отдельно от сборки WGT выполните `npm ci --prefix tv/app` и `npm run build --prefix tv/app`. После изменения версии в корневом `package.json` выполните `npm run sync-version` для обновления обоих манифестов.
 
-## Install the TV app
+## Лицензия
 
-The quickest way is [Apps2Samsung](https://github.com/Apps2Samsung/Apps2Samsung): no Tizen Studio, no build.
+Lumo Streamer основан на [Tizen OS Ambilight](https://github.com/exzos28/tizen-os-ambilight) и распространяется на условиях [MIT](LICENSE). Copyright (c) 2026 exzos.
 
-1. Turn on Developer Mode on the TV: open **Apps**, press **1 2 3 4 5** on the remote, switch *Developer mode* on and enter the IP of the computer or phone running Apps2Samsung as *Host PC IP*. Restart the TV: hold the power button for ~5 s.
-2. Open Apps2Samsung on that computer or phone (same network as the TV) and pick the TV.
-3. Find **Tizen OS Ambilight** in the catalog and press *Install*. The first install asks you to sign in to Samsung once to create a certificate for your TV.
-4. Open **Ambilight** on the TV and press **Start** in the banner. From then on the service starts by itself when the TV boots.
-
-Installed it from VS Code before? Delete it on the TV first: a package signed with another certificate can't be installed over it. A release `.wgt`, TV-Store, building from source: [Installation § TV apps](docs/INSTALL.md#4-tv-apps).
-
-## More
-
-[Networking](docs/NETWORKING.md) · [HyperHDR](docs/HYPERHDR.md) · [TV apps](tv/README.md) · [UI kit](packages/ui/README.md) · [Tools](tools/README.md) · [Contributing](docs/CONTRIBUTING.md) · MIT [License](LICENSE)
-
-<sub>Created for educational purposes through reverse engineering. No responsibility is assumed for any use of this code, including violations of third-party terms of service or damage to equipment. Use at your own risk.</sub>
+В WGT включены текст лицензии проекта, лицензия Preact (MIT) и [лицензия шрифта Manrope](tv/app/public/assets/Manrope-LICENSE.txt) (SIL OFL 1.1).

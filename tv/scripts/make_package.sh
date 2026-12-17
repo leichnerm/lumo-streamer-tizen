@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the TV hybrid package (launcher web app + .NET service) published on GitHub Releases:
+# Builds the TV hybrid package (launcher web app + .NET service) for Apps2Samsung:
 #
 #   lumo-streamer-v<version>.wgt   both apps in one package, version from the root package.json
 #   SHA256SUMS-tv.txt
@@ -8,9 +8,6 @@
 # accepts a package signed with a certificate that embeds its own DUID, so it does NOT install
 # as is: Apps2Samsung re-signs it for the user's TV (or re-sign it with your own Samsung
 # certificate).
-#
-# Used by CI (.github/workflows/tv-package.yml). To install from source, build tv/ui in
-# VS Code instead (docs/INSTALL.md).
 #
 # Needs: .NET SDK 8 (the service uses Tizen.NET.Sdk from NuGet), the Tizen-Core
 # CLI ($TIZEN_SDK/tools/tizen-core/tz, default ~/tizen-sdk) with the certificate generator,
@@ -33,7 +30,7 @@ VERSION="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["vers
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-# The manifests carry the project version (scripts/sync-versions.mjs, run by changesets).
+# The manifests carry the project version (npm run sync-version).
 node "$ROOT/scripts/sync-versions.mjs" --check
 
 echo "== Service (.tpk), version $VERSION"
@@ -83,7 +80,7 @@ fi
 NAME="lumo-streamer-v$VERSION.wgt"
 unzip -tq "$WGT"
 unzip -Z1 "$WGT" > "$WORK/wgt-files"
-for f in res/wgt/{config.xml,icon.png,index.html,assets/app.js,assets/app.css,assets/lumo.svg,assets/manrope-latin.woff2,assets/manrope-cyrillic.woff2,assets/Manrope-LICENSE.txt} shared/res/Service.png bin/Service.dll res/{ambilight.json,libtzcapturec.so} tizen-manifest.xml author-signature.xml signature1.xml; do
+for f in res/wgt/{config.xml,icon.png,index.html,assets/app.js,assets/app.css,assets/lumo.svg,assets/manrope-latin.woff2,assets/manrope-cyrillic.woff2,assets/LICENSE.txt,assets/Preact-LICENSE.txt,assets/Manrope-LICENSE.txt} shared/res/Service.png bin/Service.dll res/{ambilight.json,libtzcapturec.so} tizen-manifest.xml author-signature.xml signature1.xml; do
     grep -Fxq "$f" "$WORK/wgt-files" || { echo "$f is missing from the .wgt" >&2; exit 1; }
 done
 cp "$WGT" "$OUT/$NAME"

@@ -1,5 +1,4 @@
-import type { MessagePortDataItem, ServiceCommandResult } from '@ambilight/protocol';
-import type { ServiceApi, ServiceLink, Status } from './api';
+import type { ServiceCommandResult, ServiceApi, ServiceLink, Status } from './api';
 
 const serviceAppId = 'fCAYP0k0uD.Service';
 const servicePort = 'ambilight.status';
@@ -64,7 +63,7 @@ export function createServiceClient(tz: TizenApi.Tizen): ServiceApi {
   const remote = () => tz.messageport.requestRemoteMessagePort(serviceAppId, servicePort);
 
   // One command request with a fresh id; resolves with the reply that carries that id.
-  const send = (build: (id: string) => MessagePortDataItem[]) =>
+  const send = (build: (id: string) => TizenApi.MessagePortDataItem[]) =>
     new Promise<ServiceCommandResult>((resolve) => {
       if (!localPort) return resolve({ ok: false, error: 'Message ports are unavailable' });
       let port: TizenApi.RemoteMessagePort;

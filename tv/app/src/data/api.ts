@@ -1,4 +1,7 @@
-import type { ServiceCommandResult } from '@ambilight/protocol';
+export interface ServiceCommandResult {
+  ok: boolean;
+  error: string | null;
+}
 
 export interface Tuning {
   method: 'plane' | 'screen' | 'auto';

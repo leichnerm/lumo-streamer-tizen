@@ -1,8 +1,10 @@
 // The few Tizen Web APIs the launcher uses (window.tizen exists only on the TV).
 
 declare namespace TizenApi {
-  /** {key, value}: the messages @ambilight/protocol builds and reads. */
-  type MessagePortDataItem = import('@ambilight/protocol').MessagePortDataItem;
+  interface MessagePortDataItem {
+    key: string;
+    value: string | string[] | number[] | number[][];
+  }
   interface RemoteMessagePort {
     sendMessage(data: MessagePortDataItem[], localPort?: LocalMessagePort): void;
   }

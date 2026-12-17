@@ -13,7 +13,7 @@ namespace Service
     //   - Pause() (command "pause") stops capture and keeps it stopped — no retries — until
     //     Restart(). Outputs are not touched, so they stay connected. The status says "paused".
     //
-    // Tizen-independent (the capture itself is passed in), so it is unit-tested in CI.
+    // Tizen-independent (the capture itself is passed in), so it is covered by the local service tests.
     sealed class CaptureLoop : IDisposable
     {
         // Runs capture until the token is cancelled (returns true) or capture fails (false).

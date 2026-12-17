@@ -1,6 +1,0 @@
-{
-  "request": "command",
-  "command": "set-capture",
-  "capture": "{\"delayMs\":35}",
-  "id": "9"
-}

@@ -1,8 +1,8 @@
 mod lumo_udp;
 use lumo_udp::Decoder;
 use std::time::{Duration, Instant};
-const WIRE: &[u8] = include_bytes!("../../.github/tv-service-check/Tests/out/lumo.udp");
-const NV12: &[u8] = include_bytes!("../../.github/tv-service-check/Tests/out/lumo.nv12");
+const WIRE: &[u8] = include_bytes!("../../tests/tv-service-check/Tests/out/lumo.udp");
+const NV12: &[u8] = include_bytes!("../../tests/tv-service-check/Tests/out/lumo.nv12");
 
 #[test]
 fn lossless_for_each_single_loss_including_parity() {

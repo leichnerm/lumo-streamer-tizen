@@ -1,5 +1,5 @@
 {
-  "name": "ambilight-tv-app",
+  "name": "lumo-streamer-ui",
   "version": "0.0.0",
   "private": true,
   "description": "TV launcher web app (Preact). `npm run build` writes it into ../ui next to config.xml.",
@@ -11,8 +11,6 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@ambilight/protocol": "file:../../packages/protocol",
-    "@ambilight/ui": "file:../../packages/ui",
     "preact": "^11.1.1"
   },
   "devDependencies": {

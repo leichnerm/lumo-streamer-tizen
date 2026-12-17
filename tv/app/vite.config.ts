@@ -1,4 +1,4 @@
-import { rmSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
@@ -18,6 +18,19 @@ function tizenWidget(): Plugin {
       rmSync(resolve(outDir, 'assets'), { recursive: true, force: true });
       rmSync(resolve(outDir, 'index.html'), { force: true });
     },
+    generateBundle() {
+      const notices = [
+        ['LICENSE.txt', '../../LICENSE'],
+        ['Preact-LICENSE.txt', './node_modules/preact/LICENSE'],
+      ];
+      for (const [name, path] of notices) {
+        this.emitFile({
+          type: 'asset',
+          fileName: 'assets/' + name,
+          source: readFileSync(new URL(path, import.meta.url)),
+        });
+      }
+    },
     transformIndexHtml: {
       order: 'post',
       handler: (html) => html.replace(/<script type="module" crossorigin/g, '<script defer').replace(/ crossorigin/g, ''),
@@ -28,14 +41,6 @@ function tizenWidget(): Plugin {
 export default defineConfig({
   base: './',
   plugins: [tizenWidget()],
-  resolve: {
-    // @ambilight/ui is linked from packages/ui and may have its own node_modules/preact (its
-    // devDependency): always use this app's copy, one Preact in the bundle.
-    dedupe: ['preact'],
-  },
-  server: {
-    fs: { allow: ['.', '../../packages/protocol', '../../packages/ui'] },
-  },
   oxc: {
     jsx: { runtime: 'automatic', importSource: 'preact' },
   },
