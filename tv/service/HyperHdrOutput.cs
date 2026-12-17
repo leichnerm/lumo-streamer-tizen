@@ -17,11 +17,16 @@ namespace Service
         private byte[] _writing, _pending, _sending;
         private bool _ready;
 
-        public ImageMailbox(int width, int height, bool nv12 = false)
+        public ImageMailbox(int width, int height, bool nv12 = false, bool raw = false)
         {
             Width = width;
             Height = height;
-            if (nv12)
+            if (raw)
+            {
+                _uvOffset = width * height;
+                _writing = new byte[_uvOffset * 3 / 2];
+            }
+            else if (nv12)
                 _writing = HyperHdrProtocol.CreateNv12Packet(width, height, out _offset, out _uvOffset);
             else
             {
@@ -101,6 +106,7 @@ namespace Service
         private readonly AutoResetEvent _wake = new AutoResetEvent(false);
         private readonly CancellationTokenSource _cts = new CancellationTokenSource();
         private Thread _sender;
+        private readonly LumoSender _udp;
 
         private volatile ImageMailbox _images;
         private Socket _socket;              // owned by the sender thread
@@ -112,6 +118,8 @@ namespace Service
         private int _backoffMs = 1000;
         private volatile string _dropReason;  // set by the reader thread
         private long _replyErrors;
+        private int _drops;
+        private string _lastDrop;
         private int _consecutiveFailures;     // reset by the first reply of a connection
         private volatile string _lastError;   // why the last connection failed or dropped
 
@@ -122,7 +130,8 @@ namespace Service
         public HyperHdrOutput(HyperHdrSettings settings, Action<string, string> log)
         {
             _settings = settings;
-            if (!settings.Nv12Output) _images = new ImageMailbox(settings.OutputWidth, settings.OutputHeight);
+            if (settings.Udp) _udp = new LumoSender();
+            else if (!settings.Nv12Output) _images = new ImageMailbox(settings.OutputWidth, settings.OutputHeight);
             _log = log;
         }
 
@@ -139,8 +148,25 @@ namespace Service
             w.WriteStartObject();
             w.WriteBoolean("enabled", true);
             w.WriteString("endpoint", Endpoint);
+            if (_udp != null)
+            {
+                w.WriteBoolean("connected", false);
+                w.WriteNumber("replies", 0);
+                w.WriteNumber("framesSent", _udp.Frames);
+                w.WriteNumber("sendErrors", _udp.Errors);
+                w.WriteString("lastError", _udp.LastError);
+                w.WriteEndObject();
+                return;
+            }
             w.WriteBoolean("connected", IsConnected);
-            w.WriteNumber("replies", RepliesReceived);
+            lock (_stateLock)
+            {
+                long now = Environment.TickCount64;
+                w.WriteNumber("replies", _replied);
+                w.WriteNumber("connectedSeconds", IsConnected ? (now - _connectedAtTicks) / 1000 : 0);
+                w.WriteNumber("drops", _drops);
+                w.WriteString("lastDrop", _lastDrop);
+            }
             w.WriteString("lastError", _lastError);
             w.WriteEndObject();
         }
@@ -158,13 +184,13 @@ namespace Service
         public void WriteNv12(ReadOnlySpan<byte> y, ReadOnlySpan<byte> uv, PlaneGeometry g)
         {
             if (_images == null || _images.Width != g.W || _images.Height != g.H)
-                _images = new ImageMailbox(g.W, g.H, true);
+                _images = new ImageMailbox(g.W, g.H, true, _settings.Udp);
             _images.WriteNv12(y, uv, g);
         }
 
         public void Black()
         {
-            if (_images == null) _images = new ImageMailbox(_settings.Width, _settings.Height, true);
+            if (_images == null) _images = new ImageMailbox(_settings.Width, _settings.Height, true, _settings.Udp);
             _images.Black();
         }
 
@@ -197,6 +223,11 @@ namespace Service
         private void SenderLoop()
         {
             var token = _cts.Token;
+            if (_udp != null)
+            {
+                _udp.Run(_settings, () => _images, _wake, token);
+                return;
+            }
             var wakeOrStop = new[] { _wake, token.WaitHandle };
             while (!token.IsCancellationRequested)
             {
@@ -230,10 +261,14 @@ namespace Service
                 {
                     // After Dispose() the socket is closed under us — just leave.
                     if (token.IsCancellationRequested) break;
-                    Drop(ex.Message);
+                    Drop(Explain(ex));
                 }
             }
         }
+
+        private static string Explain(Exception ex) => ex is SocketException socket
+            ? Invariant($"{socket.SocketErrorCode} ({socket.NativeErrorCode}) · {socket.Message}")
+            : ex.Message;
 
         private void Connect()
         {
@@ -251,7 +286,7 @@ namespace Service
             catch (Exception ex)
             {
                 socket.Dispose();
-                ScheduleReconnect($"connect to {Endpoint} failed: {(ex as AggregateException)?.InnerException?.Message ?? ex.Message}");
+                ScheduleReconnect($"Подключение к {Endpoint} · {Explain((ex as AggregateException)?.InnerException ?? ex)}");
                 return;
             }
 
@@ -280,11 +315,19 @@ namespace Service
                 _sent++;
             }
             int offset = 0;
-            while (offset < message.Length)
+            long started = Environment.TickCount64;
+            try
             {
-                int n = socket.Send(message, offset, message.Length - offset, SocketFlags.None);
-                if (n == 0) throw new SocketException((int)SocketError.ConnectionReset);
-                offset += n;
+                while (offset < message.Length)
+                {
+                    int n = socket.Send(message, offset, message.Length - offset, SocketFlags.None);
+                    if (n == 0) throw new SocketException((int)SocketError.ConnectionReset);
+                    offset += n;
+                }
+            }
+            catch (SocketException ex)
+            {
+                throw new System.IO.IOException(Invariant($"Отправка {offset}/{message.Length} Б за {Environment.TickCount64 - started} мс · {Explain(ex)}"), ex);
             }
         }
 
@@ -330,7 +373,7 @@ namespace Service
                     bool closedRightAway = _replied == 0 && Environment.TickCount64 - _connectedAtTicks < 2000;
                     _dropReason = closedRightAway
                         ? "closed by the server right after connecting — if the TV is in another subnet, allow its IP in HyperHDR's network settings"
-                        : $"connection lost: {ex.Message}";
+                        : $"Чтение · {Explain(ex)}";
                 }
                 _wake.Set();
             }
@@ -342,14 +385,20 @@ namespace Service
             while (read < buffer.Length)
             {
                 int n = socket.Receive(buffer, read, buffer.Length - read, SocketFlags.None);
-                if (n == 0) throw new SocketException((int)SocketError.ConnectionReset);
+                if (n == 0) throw new System.IO.EndOfStreamException("EOF · сервер закрыл соединение");
                 read += n;
             }
         }
 
         private void Drop(string reason)
         {
-            lock (_stateLock) _generation++;   // silences the old reader
+            lock (_stateLock)
+            {
+                _generation++;
+                _drops++;
+                long elapsed = (Environment.TickCount64 - _connectedAtTicks) / 1000;
+                _lastDrop = Invariant($"{DateTime.Now:HH:mm:ss} · через {elapsed} с · ответов {_replied}/{_sent} · {reason}");
+            }
             CloseSocket();
             ScheduleReconnect(reason);
         }

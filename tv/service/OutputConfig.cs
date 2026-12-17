@@ -13,6 +13,8 @@ namespace Service
         public string Method { get; private set; } = "plane";
         public int Width { get; private set; } = 320;
         public int Height { get; private set; } = 180;
+        public string Transport { get; private set; } = "tcp";
+        public bool Udp => Transport != "tcp";
         public bool Nv12Output { get; private set; }
         public int OutputWidth { get; private set; } = 64;
         public int OutputHeight => OutputWidth * 9 / 16;
@@ -51,6 +53,11 @@ namespace Service
             if (settings.Port < 1 || settings.Port > 65535) throw new FormatException("Порт от 1 до 65535");
             if (settings.Priority < HyperHdrProtocol.MinPriority || settings.Priority > HyperHdrProtocol.MaxPriority)
                 throw new FormatException("Приоритет от 50 до 250");
+            if (h.TryGetProperty("transport", out var transport))
+            {
+                settings.Transport = transport.GetString();
+                if (settings.Transport is not ("tcp" or "udp" or "udp-fec")) throw new FormatException("Протокол передачи");
+            }
             if (h.TryGetProperty("nv12", out var nv12)) settings.Nv12Output = nv12.GetBoolean();
             if (h.TryGetProperty("outputWidth", out var outputWidth))
             {
@@ -88,6 +95,7 @@ namespace Service
             w.WriteNumber("priority", Priority);
             w.WriteString("method", Method);
             w.WriteNumber("width", Width);
+            w.WriteString("transport", Transport);
             w.WriteBoolean("nv12", Nv12Output);
             w.WriteNumber("outputWidth", OutputWidth);
             w.WriteNumber("fps", Fps);

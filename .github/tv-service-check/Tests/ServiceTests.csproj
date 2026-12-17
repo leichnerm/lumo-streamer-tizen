@@ -10,7 +10,9 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="../../../tv/service/LumoUdp.cs" />
     <Compile Include="Program.cs" />
+    <Compile Include="UdpTests.cs" />
     <Compile Include="FramePerformanceTests.cs" />
     <Compile Include="../../../tv/service/VideoImage.cs" />
     <Compile Include="../../../tv/service/HyperHdrProtocol.cs" />

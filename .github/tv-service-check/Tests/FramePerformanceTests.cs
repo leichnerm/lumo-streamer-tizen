@@ -55,6 +55,29 @@ namespace Service
                 Array.Fill(neutral,(byte)128);
                 VerifyNv12(ReceiveImage(), 240, 136, black, neutral);
                 Check(WaitFor(() => output.RepliesReceived == 5), "NV12 loopback replies received");
+                if (Environment.GetEnvironmentVariable("NV12_SOAK") == "1")
+                {
+                    for (int i = 0; i < 700; i++)
+                    {
+                        output.Black();
+                        output.Publish();
+                        ReceiveImage();
+                        System.Threading.Thread.Sleep(100);
+                    }
+                    Check(output.IsConnected && output.RepliesReceived == 705 && !server.Pending(), "70s NV12 without reconnect");
+                }
+                client.Close();
+                Check(WaitFor(() => !output.IsConnected), "sender detects remote close");
+                var retry = server.AcceptTcpClientAsync();
+                if (!retry.Wait(5000)) { Check(false, "loopback reconnect"); return; }
+                using var second = retry.Result;
+                var next = second.GetStream();
+                next.ReadTimeout = 3000;
+                next.ReadExactly(new byte[HyperHdrProtocol.Frame(HyperHdrProtocol.EncodeRegister(settings.Origin, settings.Priority)).Length]);
+                next.Write(reply);
+                Check(WaitFor(() => output.RepliesReceived == 1), "server acknowledged reconnect");
+                var status = StatusJson.Build(output.WriteStatus);
+                Check(status.Contains("\"drops\":1") && status.Contains("EOF"), "last disconnect survives reconnect");
                 return;
             }
             byte[] ReceiveImage()
@@ -91,6 +114,7 @@ namespace Service
         {
             PacketStreamTest();
             PacketStreamTest(true);
+            UdpTests();
             var random = new Random(87);
             var g = new PlaneGeometry(240, 136, 248, 256);
             var y = new byte[g.YPitch * g.H];

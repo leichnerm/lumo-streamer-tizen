@@ -25,9 +25,16 @@ then exits the launcher. Streaming continues in the background.
   The panel retains the last measurement while video is unavailable. FPS counts
   successful captures, excluding black fallback frames. DRM can block capture.
 
+## Lumo UDP (experimental, 1.4.21)
+
+Select **Захват → Передача**. HyperHDR TCP remains the default. Lumo UDP
+and Lumo UDP + FEC always send native NV12 to the configured port (19400 by
+default). The stored TCP output format and priority are preserved. UDP
+counters report local sends only. See [the Rust receiver and packet format](lumo/README.md).
+
 ## Original NV12 output (experimental, 1.4.19)
 
-On **Захват**, select **Вывод в HyperHDR** and move right from 240×135
+On **Захват**, select **Вывод TCP** and move right from 240×135
 to **Оригинал (NV12)**. Choose **Применить и сохранить**. Existing profiles
 remain on RGB until you select NV12. Selecting any RGB size switches back.
 

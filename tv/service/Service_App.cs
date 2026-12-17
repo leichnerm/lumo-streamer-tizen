@@ -7,6 +7,7 @@ namespace Service
 {
     class App : ServiceApplication, ICommandTarget
     {
+        private readonly long _startedAt = Environment.TickCount64;
         private volatile HyperHdrOutput _hyperHdr;
         private HyperHdrSettings _config;
         private CaptureLoop _capture;
@@ -34,6 +35,7 @@ namespace Service
         private string BuildStatusJson() => StatusJson.Build(w =>
         {
             w.WriteStartObject();
+            w.WriteNumber("serviceSeconds", (Environment.TickCount64 - _startedAt) / 1000);
             w.WritePropertyName("outputs");
             _config.WriteJson(w);
             w.WritePropertyName("capture");
@@ -56,7 +58,7 @@ namespace Service
             var settings = output.Settings;
             var timing = new VideoPlaneCapture.Timing {
                 Width = settings.Width, Height = settings.Height,
-                Nv12Output = settings.Nv12Output, OutputWidth = settings.OutputWidth, OutputHeight = settings.OutputHeight,
+                Nv12Output = settings.Udp || settings.Nv12Output, OutputWidth = settings.OutputWidth, OutputHeight = settings.OutputHeight,
                 FrameMs = settings.Fps == 0 ? 0 : (int)Math.Round(1000.0 / settings.Fps),
                 IdleMs = settings.IdleMs, BlankAfterMs = settings.BlankMs
             };
