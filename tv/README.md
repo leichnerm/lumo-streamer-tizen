@@ -1,112 +1,58 @@
-# TV apps
+# Lumo Streamer for Tizen
 
-| Path | What |
-|------|------|
-| `service/` | .NET Tizen service that captures screen edge colors and streams them to ESP32 controllers (UDP) and, optionally, a HyperHDR server (TCP) |
-| `app/` | Source of the launcher (Preact + TypeScript + Vite, drawn with the UI kit [`@ambilight/ui`](../packages/ui/README.md) like the controller's web app): lighting on/off, brightness, mode, style, whether the TV supports capture and where the colors go |
-| `ui/` | The launcher as packaged: `config.xml`, `icon.png`, `tizen_web_project.yaml`, plus `index.html` and `assets/` built by `app/` (not in git) |
+Start the [LUM1 receiver](lumo/README.md) on your local network. At first launch
+enter its IP address or host name under **Сервер**, then choose **Запустить**.
+The default UDP port is 19400. Open **Настройки** to change it.
 
-Both apps ship as one hybrid package — building `ui/` also builds `service/`. Build the launcher first, then build `ui/` in VS Code as before:
+The service starts capturing automatically with a saved target. Opening the
+launcher leaves an active stream running. Use **Пауза** or **Продолжить**
+to control capture. Back exits the launcher and leaves the service running.
+
+In **Настройки**, use ↑ ↓ to select a row, ← → to change a value and OK
+to edit an address or port. **Сохранить** applies changes. Back discards
+unsaved settings. Saved server, port and capture preferences survive upgrades.
+
+* New installations use Авто, a 240×136 request,
+  XOR recovery, no FPS limit, a 300 ms idle poll and 700 ms until black.
+  Existing saved choices take precedence. Video Plane may return 960×540
+  regardless of the request.
+* Capture Screen uses the ARM32 Tizen 6.0 interface described in
+  [HyperTizen #2](https://github.com/lowryn/HyperTizen/pull/2) and
+  [upstream #55](https://github.com/exzos28/tizen-os-ambilight/pull/55).
+  On QE50LS03AAUXCE select Capture Screen at 240×136 to skip the startup
+  comparison. Requests smaller than 240×136 cropped 4K video.
+* Авто compares up to six sequential reads per capture method. Resume
+  capture or apply settings to repeat the comparison.
+* Capture requests range from 240×136 to 960×540. Each frame carries the
+  actual dimensions returned by the TV. Row padding is removed and the
+  NV12 samples are sent at full capture resolution.
+* **Коррекция потерь** adds one XOR packet per frame. It defaults to on.
+  Existing UDP settings keep their previous FEC choice. At 240×136 this
+  sends 41 datagrams instead of 40. The receiver can reconstruct one
+  missing data packet exactly if the parity packet arrives.
+* FPS counts successful captures. The indicator reflects local sending.
+  Confirm delivery in Lumo because UDP has no acknowledgement here.
+
+## Build for Apps2Samsung
+
+From the repository root, run `npm run wgt`. The output is
+`tv/release/lumo-streamer-v<version>.wgt` with a SHA-256 checksum in the same folder.
+[Install the WGT through Apps2Samsung](../docs/INSTALL.md#40-install-with-apps2samsung)
+to sign it for your TV.
+
+Use Node.js 22.16+ or 24, npm, Docker with Linux amd64 support, Bash, Python 3,
+curl, shasum, rsync, zip and unzip. On macOS the script starts Docker Desktop
+if needed. The first run downloads the Tizen tools and, if missing, .NET SDK 8
+into `tv/.build-tools/`. Only the Tizen packager runs in Docker. The build uses
+the current working tree, including uncommitted changes.
+
+## Tests
+
+Run from the root with .NET 8 and a current stable Rust toolchain.
 
 ```sh
-cd tv/app && npm ci && npm run build   # writes ui/index.html and ui/assets/
+dotnet build .github/tv-service-check/ServiceCheck.csproj
+(cd .github/tv-service-check/Tests && dotnet run -c Release)
+rustc --edition 2024 --test tv/lumo/verify.rs -o /tmp/lumo-verify
+/tmp/lumo-verify
 ```
-
-`npm run dev` in `app/` runs the launcher in a desktop browser against a built-in mock (`?state=ok|lost|none|off|unsupported`). Build, signing and installation: [docs/INSTALL.md § TV apps](../docs/INSTALL.md#4-tv-apps); the launcher's design: [docs/ARCHITECTURE.md § TV launcher](../docs/ARCHITECTURE.md#2-tv-launcher-tvui).
-
-Releases attach the package as `ambilight-tv-vX.Y.Z.wgt`, built in CI by `scripts/make_package.sh` (`.github/workflows/tv-package.yml`): the launcher with `npm ci && npm run build` in `app/`, the service from `service/Service.csproj` with Tizen.NET.Sdk (`tizen60`, as in VS Code), the hybrid `.wgt` with the Tizen-Core CLI (`tz pack`, as the VS Code extension), signed with the Tizen SDK's default certificate for Apps2Samsung to re-sign.
-
-## How it works
-
-Samsung TVs have a hardware **PPI (Pixel Processing Interface)** inside the video enhancement engine. The native library `libvideoenhance.so` exposes three functions that allow reading average RGB values at arbitrary screen positions:
-
-```c
-// Query HW capabilities (block count, block size, screen resolution, delay)
-int ppi_ve_get_rgb_measure_condition(VEPPIRgbMeasureInfo_t *info);
-
-// Set where to measure (x, y in screen coordinates)
-int ppi_ve_set_rgb_measure_position(int idx, int x, int y);
-
-// Read the average 10-bit RGB for the 16x16 block at that position
-int ppi_ve_get_rgb_measure_pixel(int idx, VEPPIRgbMeasure_t *rgb);
-```
-
-This is the same mechanism that Samsung's **Hue Sync** app uses internally — discovered by decompiling `Tizen.TV.System.ContentAnalysis.dll`, the .NET wrapper Samsung provides to partner apps. We bypass the managed wrapper and call `libvideoenhance.so` directly via dlopen/P/Invoke. The full story is in [docs/RESEARCH.md](../docs/RESEARCH.md).
-
-### Capture loop
-
-The hardware has a limited number of measurement slots (2 on tested TVs). To sample all edge points, the service iterates through them in batches, setting the next batch's positions while the current results are read:
-
-```
-set positions for batch 0, sleep(delay)
-loop:
-    for each batch:
-        read_pixel(0..N-1) -> RGB         -- results for the current batch
-        set_position(0..N-1, next batch)  -- start measuring the next one
-        sleep(delay)                      -- wait for HW to measure
-    hand the frame to the outputs (ESP32 UDP, HyperHDR)
-```
-
-### Performance
-
-The bottleneck is the hardware measurement delay: after setting a position, the video processor needs **20 ms** to average the block. Shorter delays return garbage.
-
-| Delay | Points | Batches (2 slots) | Frame time | FPS |
-|-------|--------|-------------------|------------|-----|
-| 20 ms | 14 (current: 4 + 3 + 4 + 3) | 7 | ~140 ms | ~7 |
-| 20 ms | 50 (first prototype) | 25 | ~500 ms | ~2 |
-
-More points give finer spatial detail at a lower frame rate. Since the ESP32 interpolates between points and smooths transitions, a few points per edge are usually enough.
-
-### Tuning
-
-The capture delay can be changed per TV on the launcher's *Diagnostics* screen (*Capture timing*, saved on the TV); its default is 20 ms, 35 ms on an S90C (`ModelCaptureDelays`). Sample point counts, edge inset and the default delays are compile-time constants in `service/Config.cs`; their defaults and effects are listed in [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md#tv-service-tvserviceconfigcs--compile-time-constants). The top and bottom points sit 330 px in (`EdgeInsetTopBottomPx`), below the ~277 px letterbox bars of 2.39:1 films on a 4K panel.
-
-### Measured HW parameters (Samsung 4K TV, Tizen 9.0, SDP)
-
-| Parameter       | Value     |
-|-----------------|-----------|
-| Screen          | 3840x2160 |
-| Block size      | 16x16 px  |
-| Blocks per cycle| 2         |
-| HW delay        | 20ms      |
-
-## Files
-
-```
-service/
-  Service_App.cs      App lifecycle, outputs, HTTP event log
-  Capture.cs          HW PPI capture loop via libvideoenhance.so → EdgeFrame
-  CaptureLoop.cs      Runs capture on its own thread: retries, pause / resume, re-init
-  Discovery.cs        Background UDP discovery of ESP32s / tools/server.py
-  ServiceStatus.cs    Capture state + JSON for the launcher's status
-  ServiceCommands.cs  Launcher commands: pause, resume, rediscover, set-outputs, set-capture
-  StatusPort.cs       Local message port the launcher polls for status and sends commands to
-  Esp32Output.cs      UDP frames to discovered ESP32s
-  HyperHdrOutput.cs   HyperHDR FlatBuffers client (see docs/HYPERHDR.md)
-  HyperHdrProtocol.cs FlatBuffers messages, written by hand against HyperHDR's schema
-  EdgeImage.cs        Edge samples → small RGB image for HyperHDR
-  OutputConfig.cs     Parses res/ambilight.json
-  EdgeFrame.cs        One frame of edge samples
-  Config.cs           Ports, discovery timing, sample points, edge inset, default delays
-  CaptureSettings.cs  Capture delay: this model's default, the one saved with set-capture
-  SettingsFile.cs     Atomic writes of the files the commands save
-  res/ambilight.json  Output settings — edit before building
-  tizen-manifest.xml  Manifest: on-boot service, contentanalysis privilege
-
-app/
-  src/App.tsx         Shell: section rail, the one mounted screen, remote keys, status poll
-  src/screens/        Home (controls, style, status, problem banner), Diagnostics (with the live preview), Test pattern, placeholders
-  src/data/           Service message port, ESP32 HTTP API, desktop mock (wire types and clients: @ambilight/protocol)
-  src/style.css       Rail, header, footer, screen grids; cards, controls and status come from @ambilight/ui (TV density)
-  vite.config.ts      Builds into ../ui for Chromium M69 (Tizen 5.5)
-
-ui/
-  index.html, assets/ Built by app/ (gitignored)
-  config.xml          Web app manifest (application.launch, internet; network access to the controllers)
-  tizen_web_project.yaml  Declares ../service as a dependency → hybrid package
-```
-
-## Privilege
-
-The service manifest includes `http://developer.samsung.com/privilege/contentanalysis`, which Samsung lists as a partner privilege. In Developer Mode a regular **Public** Samsung distributor certificate bound to the TV's DUID is enough — see [docs/INSTALL.md](../docs/INSTALL.md#42-connect-and-create-a-certificate).

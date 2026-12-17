@@ -64,3 +64,4 @@ tv/release/
 # === TV launcher, built by tv/app (npm run build) into tv/ui ===
 tv/ui/index.html
 tv/ui/assets/
+tv/.build-tools/

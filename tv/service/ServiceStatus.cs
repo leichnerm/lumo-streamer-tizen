@@ -1,38 +1,44 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using System.Text.Json;
 
 namespace Service
 {
-    // Why capture could not start. Library / Symbols mean the TV does not expose the
-    // capture API at all; Hardware means the API is there but reported an unusable state.
     enum CaptureFailure { None, Library, Symbols, Hardware }
 
-    // Capture state for the launcher's status panel (served by StatusPort). Written by the
-    // capture thread and the retry loop, read on the main thread — every member locks.
     sealed class CaptureStatus
     {
         private readonly object _lock = new object();
-
-        private string _state = "waiting";   // waiting | starting | running | failed
-        private bool _paused;                // reported as state "paused", whatever _state is
+        private string _state = "waiting", _error;
         private CaptureFailure _failure;
-        private string _error;
-        private int _failedAttempts;
-        private long _retryAtTicks;
+        private bool _paused;
+        private long _window, _last;
+        private int _frames;
+        private double _fps;
+        private long _captureMs, _copyMs;
+        private int _misses, _lastCode;
+        private string _sample;
+        private int _width, _height, _requestWidth = 320, _requestHeight = 180;
+        private string _method, _comparison;
 
-        private bool _hasHw;
-        private int _hwRet, _blocks, _blockW, _blockH, _fullW, _fullH, _hwDelayMs, _delayMs;
+        public void Source(string method, int width, int height, string comparison = null)
+        {
+            lock (_lock)
+            {
+                _method = method;
+                _requestWidth = width;
+                _requestHeight = height;
+                _comparison = comparison;
+                _sample = null;
+                _lastCode = 0;
+                _width = _height = 0;
+                ResetRate();
+            }
+        }
 
-        private long _frames;
-        private long _lastFrameTicks;
-        private int _frameMs;
-        private int _reads, _badReads, _lastBadRet;
-        private EdgeFrame _lastFrame;
+        public CaptureFailure Failure { get { lock (_lock) return _failure; } }
 
-        // Capture.Run is (re)initialising: forget the previous run.
         public void Starting()
         {
             lock (_lock)
@@ -40,66 +46,57 @@ namespace Service
                 _state = "starting";
                 _failure = CaptureFailure.None;
                 _error = null;
-                _retryAtTicks = 0;
-                _hasHw = false;
-                _frames = 0;
-                _lastFrame = null;
+                ResetRate();
             }
         }
 
-        public void Hardware(int ret, int blocks, int blockW, int blockH, int fullW, int fullH, int hwDelayMs, int delayMs)
+        private void ResetRate()
         {
-            lock (_lock)
-            {
-                _hasHw = true;
-                _hwRet = ret; _blocks = blocks; _blockW = blockW; _blockH = blockH;
-                _fullW = fullW; _fullH = fullH; _hwDelayMs = hwDelayMs; _delayMs = delayMs;
-            }
+            _captureMs = _copyMs = _misses = 0;
+            _frames = 0;
+            _fps = 0;
+            _window = Environment.TickCount64;
         }
 
-        // The delay in use changed while capture runs (set-capture).
-        public void Delay(int delayMs)
+        public void SetPaused(bool paused)
         {
-            lock (_lock) _delayMs = delayMs;
+            lock (_lock) { _paused = paused; ResetRate(); }
         }
 
         public void Failed(CaptureFailure kind, string reason)
         {
-            lock (_lock)
-            {
-                _state = "failed";
-                _failure = kind;
-                _error = reason;
-                _failedAttempts++;
-            }
+            lock (_lock) { _state = "failed"; _failure = kind; _error = reason; ResetRate(); }
         }
 
-        // Paused by the launcher (CaptureLoop.Pause): the status says "paused" until resumed,
-        // even while the stopped run's last state (running, failed) is still in place.
-        public void SetPaused(bool paused)
+        public void NoVideo(bool restricted)
         {
-            lock (_lock) _paused = paused;
+            lock (_lock) { _state = restricted ? "protected" : "waiting"; ResetRate(); }
         }
 
-        public void RetryIn(int delayMs)
+        public void Missed(int code)
         {
-            lock (_lock) _retryAtTicks = Environment.TickCount64 + delayMs;
+            lock (_lock) { _misses++; _lastCode = code; }
         }
 
-        // reads = samples read this frame, badReads = how many returned an error (they keep
-        // the previous color), lastBadRet = the error code of the last failed read.
-        public void Frame(EdgeFrame frame, int frameMs, int reads, int badReads, int lastBadRet)
+        public void Frame(PlaneGeometry g, int captureMs, int copyMs)
         {
             lock (_lock)
             {
                 _state = "running";
+                _lastCode = 0;
+                _last = Environment.TickCount64;
+                _width = g.W;
+                _height = g.H;
                 _frames++;
-                _lastFrameTicks = Environment.TickCount64;
-                _frameMs = frameMs;
-                _reads = reads;
-                _badReads = badReads;
-                if (badReads > 0) _lastBadRet = lastBadRet;
-                _lastFrame = frame;
+                _captureMs += captureMs;
+                _copyMs += copyMs;
+                long elapsed = _last - _window;
+                if (elapsed < 1000) return;
+                _fps = Math.Round(1000.0 * _frames / elapsed, 1);
+                _sample = FormattableString.Invariant($"{_fps:0.#} FPS · захват {(double)_captureMs / _frames:0.#} мс · NV12 {(double)_copyMs / _frames:0.#} мс · пропуски {_misses}");
+                _captureMs = _copyMs = _misses = 0;
+                _window = _last;
+                _frames = 0;
             }
         }
 
@@ -107,41 +104,19 @@ namespace Service
         {
             lock (_lock)
             {
-                long now = Environment.TickCount64;
-                string state = _paused ? "paused" : _state;
                 w.WriteStartObject();
-                w.WriteString("state", state);
-                w.WriteString("failure", _failure == CaptureFailure.None ? null : _failure.ToString().ToLowerInvariant());
+                w.WriteString("state", _paused ? "paused" : _state);
+                w.WriteString("failure", _failure == CaptureFailure.None ? null : _failure.ToString());
                 w.WriteString("error", _error);
-                w.WriteNumber("failedAttempts", _failedAttempts);
-                if (state == "failed" && _retryAtTicks > 0) w.WriteNumber("retryInMs", Math.Max(0, _retryAtTicks - now));
-
-                if (_hasHw)
-                {
-                    w.WriteStartObject("hw");
-                    w.WriteNumber("ret", _hwRet);
-                    w.WriteNumber("blocks", _blocks);
-                    w.WriteNumber("blockW", _blockW);
-                    w.WriteNumber("blockH", _blockH);
-                    w.WriteNumber("fullW", _fullW);
-                    w.WriteNumber("fullH", _fullH);
-                    w.WriteNumber("hwDelayMs", _hwDelayMs);
-                    w.WriteNumber("delayMs", _delayMs);
-                    w.WriteEndObject();
-                }
-
-                w.WriteNumber("frames", _frames);
-                if (_lastFrame != null)
-                {
-                    w.WriteNumber("frameMs", _frameMs);
-                    w.WriteNumber("lastFrameAgoMs", now - _lastFrameTicks);
-                    w.WriteNumber("reads", _reads);
-                    w.WriteNumber("badReads", _badReads);
-                    w.WriteNumber("lastBadRet", _lastBadRet);
-                    w.WriteNumber("h", _lastFrame.H);
-                    w.WriteNumber("v", _lastFrame.V);
-                    w.WriteString("rgb", StatusJson.Hex(_lastFrame.Rgb));   // EdgeFrame order
-                }
+                w.WriteNumber("requestWidth", _requestWidth);
+                w.WriteNumber("requestHeight", _requestHeight);
+                w.WriteNumber("width", _width);
+                w.WriteNumber("height", _height);
+                w.WriteNumber("code", _lastCode);
+                w.WriteString("method", _method);
+                w.WriteString("comparison", _comparison);
+                w.WriteString("sample", _sample);
+                w.WriteNumber("fps", _paused || Environment.TickCount64 - _last > 1000 ? 0 : _fps);
                 w.WriteEndObject();
             }
         }
@@ -154,59 +129,6 @@ namespace Service
             using var ms = new MemoryStream();
             using (var w = new Utf8JsonWriter(ms)) write(w);
             return Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length);
-        }
-
-        // The whole reply for the launcher's status panel (StatusPort). version is the package
-        // version (null if it could not be read); a null output writer means that output is
-        // off. outputs is the output configuration in effect (the "outputs" section);
-        // captureSettings the capture settings ("captureSettings", left out when null). Their
-        // Warnings are the configWarnings.
-        public static void WriteService(Utf8JsonWriter w, string version, CaptureStatus capture,
-            Action<Utf8JsonWriter> esp32, Action<Utf8JsonWriter> hyperHdr, OutputConfig outputs,
-            CaptureSettings captureSettings = null)
-        {
-            w.WriteStartObject();
-            w.WriteString("version", version);
-            w.WritePropertyName("capture");
-            capture.WriteJson(w);
-            if (captureSettings != null)
-            {
-                w.WritePropertyName("captureSettings");
-                captureSettings.WriteJson(w);
-            }
-            w.WritePropertyName("esp32");
-            WriteOutput(w, esp32);
-            w.WritePropertyName("hyperhdr");
-            WriteOutput(w, hyperHdr);
-            w.WritePropertyName("outputs");
-            outputs.WriteJson(w);
-            w.WriteStartArray("configWarnings");
-            foreach (var warning in outputs.Warnings) w.WriteStringValue(warning);
-            if (captureSettings != null)
-                foreach (var warning in captureSettings.Warnings) w.WriteStringValue(warning);
-            w.WriteEndArray();
-            w.WriteEndObject();
-        }
-
-        private static void WriteOutput(Utf8JsonWriter w, Action<Utf8JsonWriter> write)
-        {
-            if (write != null) { write(w); return; }
-            w.WriteStartObject();
-            w.WriteBoolean("enabled", false);
-            w.WriteEndObject();
-        }
-
-        // Upper-case hex, like Convert.ToHexString, which the tizen60 target (.NET Core 3.1) lacks.
-        internal static string Hex(byte[] bytes)
-        {
-            const string digits = "0123456789ABCDEF";
-            var c = new char[bytes.Length * 2];
-            for (int i = 0; i < bytes.Length; i++)
-            {
-                c[i * 2] = digits[bytes[i] >> 4];
-                c[i * 2 + 1] = digits[bytes[i] & 0xF];
-            }
-            return new string(c);
         }
     }
 }

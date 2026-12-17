@@ -1,18 +1,9 @@
-// Client of the TV service's local message port (tv/service/StatusPort.cs): IPC between the
-// two apps of the package on the TV, nothing leaves the device. The messages are built and
-// read by @ambilight/protocol (protocol/schemas/service); this file is the Tizen glue:
-// the ports, the reply timeouts and the AppControl launch.
-//
-// Requests carry the launcher's own port (constants.messagePort.uiPort) as the reply port.
+import type { MessagePortDataItem, ServiceCommandResult } from '@ambilight/protocol';
+import type { ServiceApi, ServiceLink, Status } from './api';
 
-import {
-  type MessagePortDataItem, type ServiceCommandResult, type ServiceReply,
-  buildCommandRequest, buildSetCaptureRequest, buildSetOutputsRequest, buildStatusRequest, constants, parseServiceReply,
-} from '@ambilight/protocol';
-import type { ServiceApi, ServiceLink } from './api';
-
-const { serviceAppId } = constants.tvApp;
-const { servicePort, uiPort } = constants.messagePort;
+const serviceAppId = 'fCAYP0k0uD.Service';
+const servicePort = 'ambilight.status';
+const uiPort = 'ambilight.ui';
 /** The port is there but the service does not answer. */
 const NO_REPLY_MS = 3000;
 const COMMAND_TIMEOUT_MS = 3000;
@@ -33,11 +24,8 @@ export function createServiceClient(tz: TizenApi.Tizen): ServiceApi {
 
   const emit = (link: ServiceLink) => listeners.forEach((cb) => cb(link));
 
-  // A reply carries the id of its request. A reply without one comes from a service that
-  // predates ids and answers in request order: it settles the oldest command. A reply whose
-  // id is no longer pending (it timed out) is dropped instead of answering another command.
-  const settle = (id: string | null, result: ServiceCommandResult) => {
-    const i = id === null ? 0 : pending.findIndex((p) => p.id === id);
+  const settle = (id: string, result: ServiceCommandResult) => {
+    const i = pending.findIndex(p => p.id === id);
     if (i < 0 || i >= pending.length) return;
     const [p] = pending.splice(i, 1);
     clearTimeout(p.timer);
@@ -47,19 +35,25 @@ export function createServiceClient(tz: TizenApi.Tizen): ServiceApi {
   try {
     localPort = tz.messageport.requestLocalMessagePort(uiPort);
     localPort.addMessagePortListener((data) => {
-      let reply: ServiceReply | null;
       try {
-        reply = parseServiceReply(data);
+        const status = data.find(item => item.key === 'status');
+        if (status) {
+          const value: Status = JSON.parse(String(status.value));
+          if (!value.outputs?.lumo || !value.capture) throw new Error('Invalid status');
+          waitingSince = 0;
+          emit({ kind: 'up', status: value });
+          return;
+        }
+        const result = data.find(item => item.key === 'result');
+        const id = data.find(item => item.key === 'id');
+        if (!result || !id) return;
+        const reply: ServiceCommandResult = JSON.parse(String(result.value));
+        if (typeof reply.ok !== 'boolean') throw new Error('Invalid result');
+        settle(String(id.value), reply);
       } catch (e) {
         console.warn('Bad reply from the service', e);
         // A malformed result can't be matched to its command; that command times out.
         return;
-      }
-      if (reply?.kind === 'status') {
-        waitingSince = 0;
-        emit({ kind: 'up', status: reply.status });
-      } else if (reply?.kind === 'result') {
-        settle(reply.id, reply.result);
       }
     });
   } catch (e) {
@@ -118,7 +112,7 @@ export function createServiceClient(tz: TizenApi.Tizen): ServiceApi {
         return;
       }
       try {
-        port.sendMessage(buildStatusRequest(), localPort);
+        port.sendMessage([{ key: 'request', value: 'status' }], localPort);
       } catch (e) {
         emit({ kind: 'down', reason: 'not-responding', detail: e instanceof Error ? e.message : String(e) });
         return;
@@ -128,9 +122,14 @@ export function createServiceClient(tz: TizenApi.Tizen): ServiceApi {
       else if (now - waitingSince > NO_REPLY_MS) emit({ kind: 'down', reason: 'not-responding' });
     },
 
-    command: (command) => send((id) => buildCommandRequest(command, { id })),
-    setOutputs: (outputs) => send((id) => buildSetOutputsRequest(outputs, { id })),
-    setCapture: (capture) => send((id) => buildSetCaptureRequest(capture, { id })),
+    command: (command) => send((id) => [
+      { key: 'request', value: 'command' }, { key: 'id', value: id }, { key: 'command', value: command },
+    ]),
+    setOutputs: (lumo) => send((id) => [
+      { key: 'request', value: 'command' }, { key: 'id', value: id },
+      { key: 'command', value: 'set-outputs' },
+      { key: 'outputs', value: JSON.stringify({ lumo }) },
+    ]),
 
     start() {
       return new Promise<void>((resolve, reject) => {
@@ -138,7 +137,7 @@ export function createServiceClient(tz: TizenApi.Tizen): ServiceApi {
           const control = new tz.ApplicationControl(
             'http://tizen.org/appcontrol/operation/default',
             null, null, null,
-            [new tz.ApplicationControlData('command', ['start'])],
+            [],
           );
           tz.application.launchAppControl(control, serviceAppId, () => resolve(), (err) => reject(new Error(err.message)));
         } catch (e) {

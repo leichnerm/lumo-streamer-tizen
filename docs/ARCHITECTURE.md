@@ -14,8 +14,8 @@ wiring in [HARDWARE.md](HARDWARE.md).
 ┌─────────────────────────────────────────────────────────────┐
 │  Samsung Tizen TV                                           │
 │                                                             │
-│  libvideoenhance.so ─► Capture.cs ─► EdgeFrame ─┬─► Esp32Output    │
-│  (HW video engine)      (.NET)                  └─► HyperHdrOutput │
+│  PPI or video plane ─► EdgeFrame ────────────────► Esp32Output    │
+│  Video plane ────────► VideoImage (64×36 RGB) ───► HyperHdrOutput │
 │                                                                    │
 │  Service_App.cs — lifecycle, outputs, event log                    │
 │  Discovery.cs — finds ESP32s in the background                     │
@@ -55,8 +55,9 @@ wiring in [HARDWARE.md](HARDWARE.md).
    quick attempts, then every 10 s; once hosts are known it re-probes every 30 s, so new
    controllers and IP changes are picked up while streaming. A host is dropped after
    2 minutes without a reply.
-3. Starts the enabled outputs and, after 2 s, the capture loop (`Capture.Run()`, run and
-   restarted by `CaptureLoop.cs` on its own thread). Capture does **not** wait for
+3. Starts the enabled outputs and, after 2 s, the capture loop (`Capture.Run()`, or the
+   [video plane](#video-plane-capture-tvs-without-the-hardware-one) when HyperHDR is enabled or hardware
+   capture is unavailable in auto mode; `CaptureRouter.cs` picks, `CaptureLoop.cs` runs and restarts it on its own thread). Capture does **not** wait for
    discovery — frames go to whichever outputs have somewhere to send.
 4. If capture fails (library or symbols missing, invalid HW condition), retries after
    1, 2, 3, 5 and 10 s (the video processor is often not ready right after the TV boots), then
@@ -72,13 +73,12 @@ wiring in [HARDWARE.md](HARDWARE.md).
 
 ### Outputs
 
-Capture hands every frame (`EdgeFrame`: the 14 samples) to each enabled output; no output
-can block capture or another output.
+ESP32 receives 14 edge samples. HyperHDR receives the downscaled video plane.
 
 | Output | Transport | Runs on | Notes |
 |--------|-----------|---------|-------|
 | `Esp32Output` | UDP 9001 to every discovered host | capture thread (UDP never blocks) | [Frame format](NETWORKING.md#color-frame-udp-9001) |
-| `HyperHdrOutput` | TCP to HyperHDR's FlatBuffers server | own sender + reader threads, one-frame mailbox | Renders a small image (`EdgeImage.cs`); reply-based liveness, reconnect backoff 1–5 s. See [HYPERHDR.md](HYPERHDR.md) |
+| `HyperHdrOutput` | TCP to HyperHDR's FlatBuffers server | own sender + reader threads, one-frame mailbox | Sends RGB from `VideoImage.cs`; reply-based liveness, reconnect backoff 1–5 s. See [HYPERHDR.md](HYPERHDR.md) |
 
 Which outputs run can change while the service runs ([`set-outputs`](#commands),
 `App.ApplyOutputs`): an output that is turned off is stopped, one that is turned on is
@@ -131,6 +131,33 @@ left:   vCount points  (bottom → top)
 
 Defaults: `hCount = 4`, `vCount = 3` → 14 points → 7 batches × 20 ms ≈ 140 ms/frame
 (~7 fps; ~4 fps at 35 ms). Raw values are 10-bit and are shifted to 8-bit before sending.
+
+### Video-plane capture (TVs without the hardware one)
+
+Some TVs have no hardware PPI: `libvideoenhance.so` lacks the `rgb_measure` functions (2021 and
+older budget models, e.g. AU7600) or answers with an error. On those, `CaptureRouter` runs the
+software capture instead (`SecVideoPlane.cs`, `VideoPlaneCapture.cs`, `Nv12EdgeSampler.cs`):
+`secvideo_api_capture_video_main` from `libvideo-capture`, the call Samsung's own Hue Sync code
+makes for its software capture, returns the video plane (up to 960×540, NV12) into buffers the
+service owns, and the same 14 spots are averaged from it (BT.601 limited range, like Samsung's
+conversion) into the same `EdgeFrame`. Experimental: it depends on firmware details confirmed on
+a few TVs only ([RESEARCH.md](RESEARCH.md#video-plane-capture-libvideo-capture)).
+
+- **When**: HyperHDR always selects the video plane. With HyperHDR off, the package
+  setting selects the backend. In auto mode, only missing hardware libraries or symbols
+  trigger fallback to the video plane.
+- **Loading**: the capture implementation needs `libtzcapturec.so`, which the TV refuses to apps
+  (EPERM); it is used only for protected video, so the package ships a stub
+  (`res/libtzcapturec.so`, every function fails; source and build in `tv/service/native/`) that is
+  loaded `RTLD_GLOBAL` first when the system's copy is refused. Each step is logged
+  (`VideoPlaneLoad`) and ends up in the failure message.
+- **Codes**: `0` a frame (~12 fps); `-1` no picture (menus, the TV's own UI, this launcher; short
+  gaps in playback) and `-4` protected video: not failures, the strip goes dark after 0.7 s;
+  `-95` the implementation didn't load (`library`); 50 other errors in a row fail the run
+  (`hardware`) and `CaptureLoop` retries.
+- **Status**: `capture.backend` is `videoPlane`; "no picture" frames count as one failed read
+  with `lastBadRet` -1 / -4, which the launcher shows as *No picture*, not as a failure.
+- **Needs** a Partner certificate: with a Public one the TV refuses `libvideo-capture` itself.
 
 **Tested hardware** (Samsung 4K TV, Tizen 9.0, SDP platform):
 

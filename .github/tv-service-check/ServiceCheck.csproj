@@ -23,7 +23,6 @@
 
   <ItemGroup>
     <PackageReference Include="Tizen.NET.API6" Version="6.0.0.14995" />
-    <PackageReference Include="Google.FlatBuffers" Version="25.2.10" />
   </ItemGroup>
 
 </Project>

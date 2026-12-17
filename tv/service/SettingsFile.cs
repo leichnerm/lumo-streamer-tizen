@@ -3,8 +3,6 @@ using System.Text;
 
 namespace Service
 {
-    // The settings files the launcher's commands save in the app's data directory
-    // (set-outputs: OutputConfig, set-capture: CaptureSettings).
     static class SettingsFile
     {
         // Writes json to path through a temp file: its data is flushed to the disk (fsync)

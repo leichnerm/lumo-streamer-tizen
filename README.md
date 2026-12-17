@@ -1,4 +1,13 @@
-# Tizen OS Ambilight
+<img src="tv/app/public/assets/app-icon.svg" width="104" alt="">
+
+# Lumo Streamer
+
+Stream native NV12 video from Samsung Tizen TVs to Lumo over UDP.
+
+> See [TV setup and build](tv/README.md). The original project documentation below
+> describes the upstream firmware and launcher.
+
+## Tizen OS Ambilight (upstream)
 
 **Ambilight for Samsung TVs, straight from the video processor.** No HDMI splitter, no camera.
 

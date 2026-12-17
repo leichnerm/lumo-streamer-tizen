@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the TV hybrid package (launcher web app + .NET service) published on GitHub Releases:
 #
-#   ambilight-tv-v<version>.wgt   both apps in one package, version from the root package.json
+#   lumo-streamer-v<version>.wgt   both apps in one package, version from the root package.json
 #   SHA256SUMS-tv.txt
 #
 # The package is signed with the Tizen SDK's default (emulator) certificate. A retail TV only
@@ -43,9 +43,9 @@ rsync -a --exclude bin --exclude obj "$ROOT/tv/service/" "$WORK/service/"
 dotnet build "$WORK/service/Service.csproj" -c Release -v:m -nologo
 TPK="$(find "$WORK/service/bin/Release" -name '*.tpk' | head -n 1)"
 [ -n "$TPK" ] || { echo "no .tpk built" >&2; exit 1; }
-unzip -l "$TPK"
-for f in tizen-manifest.xml bin/Service.dll bin/Google.FlatBuffers.dll res/ambilight.json shared/res/Service.png; do
-    unzip -l "$TPK" | grep -q " $f\$" || { echo "$f is missing from the .tpk" >&2; exit 1; }
+unzip -Z1 "$TPK" > "$WORK/tpk-files"
+for f in tizen-manifest.xml bin/Service.dll res/ambilight.json res/libtzcapturec.so shared/res/Service.png; do
+    grep -Fxq "$f" "$WORK/tpk-files" || { echo "$f is missing from the .tpk" >&2; exit 1; }
 done
 
 echo "== Launcher"
@@ -71,14 +71,21 @@ echo "== Hybrid package"
 # signature anyway, and Apps2Samsung replaces this one.
 (cd "$WORK/ui" && zip -qr "$WORK/web.wgt" .)
 WGT="$WORK/hybrid.wgt"
-run_cli "$TZ" pack -t wgt -k "$TPK" -b "$WORK/web.wgt" -o "$WGT"
+if [[ "${TIZEN_DOCKER:-0}" == 1 ]]; then
+    docker run --rm --platform linux/amd64 \
+        -v "$SDK:/sdk" -v "$WORK:/work" -w /work ubuntu:24.04 \
+        /sdk/tools/tizen-core/tz pack -t wgt -k "/work/${TPK#"$WORK/"}" -b /work/web.wgt -o /work/hybrid.wgt
+else
+    run_cli "$TZ" pack -t wgt -k "$TPK" -b "$WORK/web.wgt" -o "$WGT"
+fi
 [ -f "$WGT" ] || { echo "tz pack produced no $WGT" >&2; exit 1; }
 
-NAME="ambilight-tv-v$VERSION.wgt"
-cp "$WGT" "$OUT/$NAME"
-unzip -l "$OUT/$NAME"
-for f in config.xml index.html assets/app.js assets/app.css Service.dll ambilight.json; do
-    unzip -l "$OUT/$NAME" | grep -q "$f" || { echo "$f is missing from the .wgt" >&2; exit 1; }
+NAME="lumo-streamer-v$VERSION.wgt"
+unzip -tq "$WGT"
+unzip -Z1 "$WGT" > "$WORK/wgt-files"
+for f in res/wgt/{config.xml,icon.png,index.html,assets/app.js,assets/app.css,assets/lumo.svg,assets/manrope-latin.woff2,assets/manrope-cyrillic.woff2,assets/Manrope-LICENSE.txt} shared/res/Service.png bin/Service.dll res/{ambilight.json,libtzcapturec.so} tizen-manifest.xml author-signature.xml signature1.xml; do
+    grep -Fxq "$f" "$WORK/wgt-files" || { echo "$f is missing from the .wgt" >&2; exit 1; }
 done
-(cd "$OUT" && sha256sum "$NAME" > SHA256SUMS-tv.txt)
-ls -l "$OUT"
+cp "$WGT" "$OUT/$NAME"
+(cd "$OUT" && python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest(), sys.argv[1], sep="  ")' "$NAME" > SHA256SUMS-tv.txt)
+echo "Built $OUT/$NAME"

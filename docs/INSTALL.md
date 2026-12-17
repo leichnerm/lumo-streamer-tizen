@@ -132,14 +132,14 @@ Two ways to install: with **Apps2Samsung** from a release, without build tools (
 
 ### 4.0 Install with Apps2Samsung
 
-Every release has the package attached as `ambilight-tv-vX.Y.Z.wgt`. It is signed with the Tizen SDK's default certificate — a TV only accepts a certificate bound to its own DUID — so it has to be re-signed for your TV. [Apps2Samsung](https://github.com/Apps2Samsung/Apps2Samsung) does that.
+Build Lumo Streamer with `npm run wgt` and use the file `tv/release/lumo-streamer-vX.Y.Z.wgt`. It is signed with the Tizen SDK's default certificate — a TV only accepts a certificate bound to its own DUID — so it has to be re-signed for your TV. [Apps2Samsung](https://github.com/Apps2Samsung/Apps2Samsung) does that.
 
 1. Turn on Developer Mode with your PC's IP as *Host PC IP* ([4.1](#41-enable-developer-mode-on-the-tv), steps 1–3).
-2. In Apps2Samsung, pick the TV, find **Tizen OS Ambilight** in the catalog and press *Install*. Or download `ambilight-tv-vX.Y.Z.wgt` from the [latest release](https://github.com/exzos28/tizen-os-ambilight/releases/latest) and install it as a custom `.wgt`. On the first install it creates a certificate for your TV (Samsung account sign-in in the browser).
+2. In Apps2Samsung, pick the TV and install the Lumo Streamer file as a custom `.wgt`. On the first install it creates a certificate for your TV (Samsung account sign-in in the browser).
 3. If the app is already installed from VS Code, delete it on the TV first: a package signed with another certificate can't be installed over it.
-4. Continue with [4.4 Start](#44-start).
+4. Open **Lumo Streamer** and follow [the Lumo UDP setup](../tv/README.md).
 
-**TV-Store already on the TV?** Apps2Samsung's TV-Store app installs a file without a PC connection, so *Host PC IP* can stay as it is (e.g. `127.0.0.1` on a rooted TV): open `http://<tv-ip>:8077/upload` on a phone or PC in the same network, send `ambilight-tv-vX.Y.Z.wgt`, then press **Install on this TV** in TV-Store. Tested on a QN92D (2024): capture, the launcher and streaming to the ESP32 work.
+**TV-Store already on the TV?** Apps2Samsung's TV-Store app installs a file without a PC connection, so *Host PC IP* can stay as it is (e.g. `127.0.0.1` on a rooted TV): open `http://<tv-ip>:8077/upload` on a phone or PC in the same network, send `lumo-streamer-vX.Y.Z.wgt`, then press **Install on this TV** in TV-Store.
 
 Apps2Samsung may pick a Partner certificate because the service starts on boot (`on-boot="true"`). The catalog entry is kept in [packaging/apps2samsung](../packaging/apps2samsung/).
 
@@ -158,6 +158,8 @@ Apps2Samsung may pick a Partner certificate because the service starts on boot (
 4. Create the distributor certificate with privilege level **Public**. With the TV connected, its DUID is added automatically (or read it with `sdb shell 0 getduid`).
 
 A regular Samsung account and a **Public** distributor certificate are enough. The service requests `http://developer.samsung.com/privilege/contentanalysis`, which Samsung lists as a partner privilege, but a Public certificate bound to your TV's DUID installs and runs it in Developer Mode.
+
+**TVs without hardware capture** (Home says *This TV does not expose the capture API*, often 2020–2021 models) can use the experimental [video-plane capture](ARCHITECTURE.md#video-plane-capture-tvs-without-the-hardware-one), which needs a **Partner** distributor certificate: with a Public one the TV refuses the capture library to the app. Re-create the distributor certificate with privilege level Partner and reinstall.
 
 ### 4.3 Build and install
 

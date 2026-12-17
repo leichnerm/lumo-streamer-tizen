@@ -1,10 +1,3 @@
-<!--
-  Tests for the parts of tv/service that don't depend on Tizen: edge-image synthesis,
-  HyperHDR FlatBuffers encoding, output config parsing and saving, status JSON, launcher
-  commands, capture pause / resume / retries, and (with -e2e) a live session against a real
-  HyperHDR server. Also writes the service's real status / command JSON to out/contract for
-  CI to validate against protocol/schemas. Run by CI; see .github/workflows/build.yml.
--->
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
@@ -17,24 +10,19 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="../../../tv/service/LumoUdp.cs" />
     <Compile Include="Program.cs" />
-    <Compile Include="../../../tv/service/Config.cs" />
-    <Compile Include="../../../tv/service/Discovery.cs" />
-    <Compile Include="../../../tv/service/Esp32Output.cs" />
-    <Compile Include="../../../tv/service/EdgeFrame.cs" />
-    <Compile Include="../../../tv/service/EdgeImage.cs" />
-    <Compile Include="../../../tv/service/HyperHdrProtocol.cs" />
-    <Compile Include="../../../tv/service/HyperHdrOutput.cs" />
+    <Compile Include="UdpTests.cs" />
+    <Compile Include="../../../tv/service/LumoOutput.cs" />
     <Compile Include="../../../tv/service/OutputConfig.cs" />
-    <Compile Include="../../../tv/service/CaptureSettings.cs" />
     <Compile Include="../../../tv/service/SettingsFile.cs" />
     <Compile Include="../../../tv/service/ServiceStatus.cs" />
     <Compile Include="../../../tv/service/ServiceCommands.cs" />
     <Compile Include="../../../tv/service/CaptureLoop.cs" />
+    <Compile Include="../../../tv/service/Nv12.cs" />
+    <Compile Include="../../../tv/service/VideoPlaneCapture.cs" />
+    <Compile Include="VideoPlaneTests.cs" />
   </ItemGroup>
 
-  <ItemGroup>
-    <PackageReference Include="Google.FlatBuffers" Version="25.2.10" />
-  </ItemGroup>
 
 </Project>

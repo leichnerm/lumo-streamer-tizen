@@ -1,141 +1,79 @@
-/* The launcher's shell on @ambilight/ui (<html data-density="tv">): the 1920×1080 CSS px
-   canvas, the rail, header and footer, and where each screen puts the kit's cards. The kit
-   draws the cards, controls and status. Kept cheap for the TV: no blur, shadows or transitions. */
-
-/* The 1920×1080 stage is scaled to the window by src/fit.ts; the page itself fills it. */
-html, body { width: 100%; height: 100%; overflow: hidden; }
-
-/* ---------------------------------------------------------------- shell */
-
-.shell { display: flex; width: 1920px; height: 1080px; }
-
-.rail {
-  width: 320px;
-  flex-shrink: 0;
-  padding: 54px 28px 40px;
-  background: var(--ui-rail);
-  border-right: 1px solid var(--ui-line);
-  display: flex;
-  flex-direction: column;
-  gap: 40px;
+@font-face {
+  font-family: Manrope;
+  src: url('/assets/manrope-latin.woff2') format('woff2');
+  font-weight: 200 800;
+  font-display: swap;
 }
-
-.brand { display: flex; align-items: center; gap: 16px; padding: 0 12px; }
-.brand-text { display: flex; flex-direction: column; gap: 2px; }
-.brand-name { font-size: 28px; font-weight: 700; }
-.brand-version { font-size: 18px; color: var(--ui-muted); }
-
-.rail-items { display: flex; flex-direction: column; gap: 8px; }
-
-.rail-item {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  height: 68px;
-  padding: 0 20px;
-  border-radius: 14px;
-  font-size: 24px;
-  font-weight: 500;
-  color: var(--ui-text-2);
+@font-face {
+  font-family: Manrope;
+  src: url('/assets/manrope-cyrillic.woff2') format('woff2');
+  font-weight: 200 800;
+  font-display: swap;
+  unicode-range: U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
 }
-.rail-item.current { background: var(--ui-accent-soft); color: var(--ui-accent); font-weight: 600; }
-.rail-item.focused { outline: 4px solid var(--ui-accent); outline-offset: -4px; color: var(--ui-text); }
-.rail-item.current.focused { color: var(--ui-accent); }
-
-.badge {
-  margin-left: auto;
-  min-width: 30px;
-  height: 30px;
-  padding: 0 8px;
-  border-radius: 15px;
-  background: var(--ui-warn);
-  color: var(--ui-badge-text);
-  font-size: 17px;
-  font-weight: 700;
-  display: inline-flex;
+:root {
+  --bg: #111315;
+  --raised: #212529;
+  --control: #15181b;
+  --text: #e9ecec;
+  --muted: #a4adb3;
+  --accent: #a8e6cb;
+  --warning: #e6b574;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 550 30px/1.35 Manrope, sans-serif;
+  overflow: hidden;
+}
+main {
+  height: 100%;
+  display: flex;
   align-items: center;
   justify-content: center;
+  background: radial-gradient(ellipse 760px 510px at 50% 32%, rgba(168,230,203,.065), transparent);
 }
-
-.rail-note { margin-top: auto; padding: 0 12px; font-size: 18px; line-height: 1.5; color: var(--ui-muted); }
-
-.main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  padding: 54px 72px 0 64px;
+section { position: relative; width: 900px; text-align: center; }
+h1, p { margin: 0; }
+h1 { font-size: 80px; font-weight: 750; letter-spacing: -3px; }
+.mark { width: 156px; height: 156px; }
+.home .mark { display: block; margin: 0 auto 26px; }
+.state { margin-top: 20px; color: var(--muted); display: flex; align-items: center; justify-content: center; }
+.state::before { content: ''; width: 14px; height: 14px; border-radius: 50%; background: currentColor; margin-right: 16px; }
+.live { color: var(--accent); }
+.state span { color: var(--muted); font-variant-numeric: tabular-nums; }
+.state span::before { content: '·'; margin: 0 18px; }
+button, .out-field {
+  display: flex; align-items: center; justify-content: space-between;
+  color: var(--text); background: var(--raised); border: none; border-radius: 16px;
+  font: inherit; outline: none; cursor: pointer;
 }
-
-.header { display: flex; align-items: flex-end; justify-content: space-between; gap: 32px; }
-.header-titles { display: flex; flex-direction: column; gap: 8px; }
-.header h1 { font-size: var(--ui-fs-h1); font-weight: 700; }
-.subtitle { font-size: 22px; color: var(--ui-muted); }
-
-.footer {
-  display: flex;
-  align-items: center;
-  gap: 36px;
-  height: 92px;
-  margin-top: auto;
-  flex-shrink: 0;
-  font-size: 19px;
-  color: var(--ui-muted);
+nav { display: flex; justify-content: center; margin-top: 42px; }
+.home nav { margin-top: 70px; min-height: 90px; }
+nav button { height: 90px; min-width: 304px; justify-content: center; font-weight: 700; padding: 0 42px; }
+nav button + button { margin-left: 22px; }
+nav svg { width: 32px; height: 32px; margin-right: 16px; fill: currentColor; }
+.focused { background: var(--accent); color: var(--bg); }
+.error {
+  position: absolute; width: 100%; margin-top: 24px; font-size: 25px; color: var(--warning);
+  overflow-wrap: anywhere; max-height: 108px; overflow: hidden;
 }
-.footer .ui-kbd { min-width: 40px; height: 36px; border-color: var(--ui-border); }
-.footer-note { margin-left: auto; }
-
-/* ---------------------------------------------------------------- Home: banner, tiles */
-
-.main > .ui-banner { margin-top: 36px; }
-
-.tiles {
-  display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1.15fr);
-  gap: 28px;
-  margin-top: 36px;
+.setup { width: 800px; }
+.setup h1, .settings h1 { display: flex; align-items: center; justify-content: center; }
+.setup h1 { font-size: 64px; margin-bottom: 60px; }
+.setup .mark { width: 84px; height: 84px; margin-right: 22px; }
+.settings h1 { font-size: 48px; margin-bottom: 28px; letter-spacing: -1px; }
+.settings .mark { width: 55px; height: 55px; margin-right: 18px; }
+.settings nav { margin-top: 26px; }
+.settings nav button { height: 78px; }
+.choice, .out-field { width: 100%; height: 78px; margin-bottom: 10px; padding: 0 30px; font-size: 28px; }
+.choice b { font-weight: 650; }
+.setup .out-field { height: 98px; }
+.out-input {
+  background: transparent; color: inherit; font: inherit; width: 70%; text-align: right;
+  padding: 8px 0; border: 0; outline: none;
 }
-.tiles-compact { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 28px; }
-
-.tiles .tile-big { align-items: flex-start; gap: 22px; }
-.tiles .tile-mode { gap: 16px; }
-
-.tiles-compact .ui-card { padding: 26px 30px; border-radius: 22px; }
-.tiles-compact .tile-row { flex-direction: row; align-items: center; gap: 24px; }
-.tiles-compact .tile-center { justify-content: center; gap: 12px; }
-.tiles-compact .ui-label { font-size: 20px; font-weight: 400; }
-.tiles-compact .ui-bar { --ui-bar-h: 12px; }
-
-.spread { display: flex; align-items: center; justify-content: space-between; align-self: stretch; }
-.stack { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-
-.tile-hint { margin-top: auto; display: inline-flex; align-items: center; gap: 10px; font-size: 19px; color: var(--ui-muted); }
-
-.modes { display: flex; flex-direction: column; gap: 12px; align-self: stretch; }
-
-.tiles .ui-swatches { margin-top: 6px; }
-.tiles .ui-swatches.small { margin-top: 4px; }
-
-/* ---------------------------------------------------------------- Home: status, style */
-
-.home-status { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; }
-.home-status-value { margin-left: 10px; color: var(--ui-muted); font-weight: 400; }
-
-.style-card { margin-top: 28px; gap: 20px; border-radius: 22px; }
-.styles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; }
-.ui-option.style {
-  flex-direction: column; align-items: flex-start; justify-content: center; gap: 6px;
-  min-height: 112px; padding: 18px 26px;
-}
-.style-name { font-size: 26px; font-weight: 600; }
-.style-desc { font-size: 19px; color: var(--ui-muted); font-weight: 400; }
-.style-card.compact { padding: 22px 30px; gap: 14px; }
-.style-card.compact .ui-option.style { min-height: 0; padding: 14px 22px; }
-.style-card.compact .style-name { font-size: 22px; }
-.style-card.idle .ui-option.style:not(.focused) { opacity: 0.6; }
-
-/* ---------------------------------------------------------------- other screens */
-
-.main > .placeholder { margin-top: 36px; padding: 48px 56px; gap: 14px; border-radius: 22px; }
-.placeholder h2 { font-size: 34px; font-weight: 700; }
-.placeholder .ui-muted { font-size: 21px; }
+.out-input::placeholder { color: inherit; opacity: .68; }
+.editing .out-input { background: var(--control); color: var(--text); padding: 8px 16px; border-radius: 8px; }

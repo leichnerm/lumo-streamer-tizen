@@ -11,12 +11,6 @@
     <TargetFramework>tizen60</TargetFramework>
     <LangVersion>10</LangVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <!--
-      No runtime options here (InvariantGlobalization, ConcurrentGarbageCollection,
-      TieredCompilation, …): they only end up in Service.runtimeconfig.json, which Tizen's
-      dotnet-launcher does not read — it starts CoreCLR itself with fixed properties. The GC
-      mode is set at run time instead (App.Main); see docs/ARCHITECTURE.md, Memory.
-    -->
   </PropertyGroup>
 
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
@@ -31,9 +25,5 @@
     <Folder Include="res\" />
   </ItemGroup>
 
-  <ItemGroup>
-    <!-- Apache-2.0; used to encode HyperHDR FlatBuffers messages (HyperHdrProtocol.cs) -->
-    <PackageReference Include="Google.FlatBuffers" Version="25.2.10" />
-  </ItemGroup>
 
 </Project>
