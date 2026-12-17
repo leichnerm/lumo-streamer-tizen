@@ -44,7 +44,7 @@ dotnet build "$WORK/service/Service.csproj" -c Release -v:m -nologo
 TPK="$(find "$WORK/service/bin/Release" -name '*.tpk' | head -n 1)"
 [ -n "$TPK" ] || { echo "no .tpk built" >&2; exit 1; }
 unzip -Z1 "$TPK" > "$WORK/tpk-files"
-for f in tizen-manifest.xml bin/Service.dll bin/Google.FlatBuffers.dll res/ambilight.json res/libtzcapturec.so shared/res/Service.png; do
+for f in tizen-manifest.xml bin/Service.dll res/ambilight.json res/libtzcapturec.so shared/res/Service.png; do
     grep -Fxq "$f" "$WORK/tpk-files" || { echo "$f is missing from the .tpk" >&2; exit 1; }
 done
 
@@ -83,7 +83,7 @@ fi
 NAME="ambilight-tv-v$VERSION.wgt"
 unzip -tq "$WGT"
 unzip -Z1 "$WGT" > "$WORK/wgt-files"
-for f in res/wgt/{config.xml,index.html,assets/app.js,assets/app.css} bin/{Service,Google.FlatBuffers}.dll res/{ambilight.json,libtzcapturec.so} tizen-manifest.xml author-signature.xml signature1.xml; do
+for f in res/wgt/{config.xml,index.html,assets/app.js,assets/app.css} bin/Service.dll res/{ambilight.json,libtzcapturec.so} tizen-manifest.xml author-signature.xml signature1.xml; do
     grep -Fxq "$f" "$WORK/wgt-files" || { echo "$f is missing from the .wgt" >&2; exit 1; }
 done
 cp "$WGT" "$OUT/$NAME"

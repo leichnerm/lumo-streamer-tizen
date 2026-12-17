@@ -4,24 +4,20 @@ using System.Text.Json;
 
 namespace Service
 {
-    sealed class HyperHdrSettings
+    sealed class LumoSettings
     {
         public bool Enabled { get; private set; }
         public string Host { get; private set; } = "";
         public int Port { get; private set; } = 19400;
-        public int Priority { get; private set; } = 150;
         public string Method { get; private set; } = "plane";
         public int Width { get; private set; } = 320;
         public int Height { get; private set; } = 180;
-        public int OutputWidth { get; private set; } = 64;
-        public int OutputHeight => OutputWidth * 9 / 16;
-        public int OutputBytes => OutputWidth * OutputHeight * 3;
+        public bool Fec { get; private set; } = true;
         public int Fps { get; private set; } = 30;
         public int IdleMs { get; private set; } = 300;
         public int BlankMs { get; private set; } = 700;
-        public string Origin => "Tizen Ambilight";
 
-        public static HyperHdrSettings Load(string saved, string bundled)
+        public static LumoSettings Load(string saved, string bundled)
         {
             foreach (var path in new[] { saved, bundled })
             {
@@ -29,33 +25,27 @@ namespace Service
                 try { return Parse(File.ReadAllText(path), migrate: true); }
                 catch (Exception e) { Console.Error.WriteLine(e.Message); }
             }
-            return new HyperHdrSettings();
+            return new LumoSettings();
         }
 
-        // Older saved files may contain extra sections. Only read the HyperHDR target.
-        public static HyperHdrSettings Parse(string json, bool migrate = false)
+        public static LumoSettings Parse(string json, bool migrate = false)
         {
             using var doc = JsonDocument.Parse(json, new JsonDocumentOptions {
                 CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true
             });
-            var h = doc.RootElement.GetProperty("hyperhdr");
-            var settings = new HyperHdrSettings {
+            // Versions through 1.4.21 stored the server and capture settings under hyperhdr.
+            if (!doc.RootElement.TryGetProperty("lumo", out var h))
+                h = doc.RootElement.GetProperty("hyperhdr");
+            var settings = new LumoSettings {
                 Enabled = h.GetProperty("enabled").GetBoolean(),
                 Host = h.GetProperty("host").GetString()?.Trim() ?? "",
-                Port = h.GetProperty("port").GetInt32(),
-                Priority = h.GetProperty("priority").GetInt32()
+                Port = h.GetProperty("port").GetInt32()
             };
             if (settings.Enabled && Uri.CheckHostName(settings.Host) is not (UriHostNameType.Dns or UriHostNameType.IPv4))
                 throw new FormatException("Укажите IPv4 или имя сервера");
             if (settings.Port < 1 || settings.Port > 65535) throw new FormatException("Порт от 1 до 65535");
-            if (settings.Priority < HyperHdrProtocol.MinPriority || settings.Priority > HyperHdrProtocol.MaxPriority)
-                throw new FormatException("Приоритет от 50 до 250");
-            if (h.TryGetProperty("outputWidth", out var outputWidth))
-            {
-                settings.OutputWidth = outputWidth.GetInt32();
-                if (settings.OutputWidth is not (16 or 32 or 48 or 64 or 80 or 96 or 128 or 160 or 192 or 240))
-                    throw new FormatException("Разрешение вывода в HyperHDR");
-            }
+            if (h.TryGetProperty("fec", out var fec)) settings.Fec = fec.GetBoolean();
+            else if (h.TryGetProperty("transport", out var transport)) settings.Fec = transport.GetString() != "udp";
             if (h.TryGetProperty("method", out var method))
             {
                 settings.Method = method.GetString();
@@ -79,14 +69,13 @@ namespace Service
         public void WriteJson(Utf8JsonWriter w)
         {
             w.WriteStartObject();
-            w.WriteStartObject("hyperhdr");
+            w.WriteStartObject("lumo");
             w.WriteBoolean("enabled", Enabled);
             w.WriteString("host", Host);
             w.WriteNumber("port", Port);
-            w.WriteNumber("priority", Priority);
             w.WriteString("method", Method);
             w.WriteNumber("width", Width);
-            w.WriteNumber("outputWidth", OutputWidth);
+            w.WriteBoolean("fec", Fec);
             w.WriteNumber("fps", Fps);
             w.WriteNumber("idleMs", IdleMs);
             w.WriteNumber("blankMs", BlankMs);

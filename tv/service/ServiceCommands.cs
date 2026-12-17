@@ -7,7 +7,7 @@ namespace Service
     {
         void Pause();        // stop capture until Resume; outputs stay connected
         void Resume();       // re-initialise capture right away
-        void SetOutputs(HyperHdrSettings outputs);
+        void SetOutputs(LumoSettings outputs);
     }
 
     static class ServiceCommands
@@ -47,7 +47,7 @@ namespace Service
                 case SetOutputs:
                 {
                     if (outputs == null) return "set-outputs needs \"outputs\": the output settings as a JSON string";
-                    target.SetOutputs(HyperHdrSettings.Parse(outputs));
+                    target.SetOutputs(LumoSettings.Parse(outputs));
                     return null;
                 }
                 default: return $"unknown command \"{command}\" (expected {Expected})";

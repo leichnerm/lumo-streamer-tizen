@@ -16,7 +16,7 @@ namespace Service
         private long _window, _last;
         private int _frames;
         private double _fps;
-        private long _captureMs, _resizeMs;
+        private long _captureMs, _copyMs;
         private int _misses, _lastCode;
         private string _sample;
         private int _width, _height, _requestWidth = 320, _requestHeight = 180;
@@ -52,7 +52,7 @@ namespace Service
 
         private void ResetRate()
         {
-            _captureMs = _resizeMs = _misses = 0;
+            _captureMs = _copyMs = _misses = 0;
             _frames = 0;
             _fps = 0;
             _window = Environment.TickCount64;
@@ -78,7 +78,7 @@ namespace Service
             lock (_lock) { _misses++; _lastCode = code; }
         }
 
-        public void Frame(PlaneGeometry g, int captureMs, int resizeMs)
+        public void Frame(PlaneGeometry g, int captureMs, int copyMs)
         {
             lock (_lock)
             {
@@ -89,12 +89,12 @@ namespace Service
                 _height = g.H;
                 _frames++;
                 _captureMs += captureMs;
-                _resizeMs += resizeMs;
+                _copyMs += copyMs;
                 long elapsed = _last - _window;
                 if (elapsed < 1000) return;
                 _fps = Math.Round(1000.0 * _frames / elapsed, 1);
-                _sample = FormattableString.Invariant($"{_fps:0.#} FPS · захват {(double)_captureMs / _frames:0.#} мс · RGB {(double)_resizeMs / _frames:0.#} мс · пропуски {_misses}");
-                _captureMs = _resizeMs = _misses = 0;
+                _sample = FormattableString.Invariant($"{_fps:0.#} FPS · захват {(double)_captureMs / _frames:0.#} мс · NV12 {(double)_copyMs / _frames:0.#} мс · пропуски {_misses}");
+                _captureMs = _copyMs = _misses = 0;
                 _window = _last;
                 _frames = 0;
             }

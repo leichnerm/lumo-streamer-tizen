@@ -39,7 +39,7 @@ export function createServiceClient(tz: TizenApi.Tizen): ServiceApi {
         const status = data.find(item => item.key === 'status');
         if (status) {
           const value: Status = JSON.parse(String(status.value));
-          if (!value.outputs?.hyperhdr || !value.capture) throw new Error('Invalid status');
+          if (!value.outputs?.lumo || !value.capture) throw new Error('Invalid status');
           waitingSince = 0;
           emit({ kind: 'up', status: value });
           return;
@@ -125,10 +125,10 @@ export function createServiceClient(tz: TizenApi.Tizen): ServiceApi {
     command: (command) => send((id) => [
       { key: 'request', value: 'command' }, { key: 'id', value: id }, { key: 'command', value: command },
     ]),
-    setOutputs: (hyperhdr) => send((id) => [
+    setOutputs: (lumo) => send((id) => [
       { key: 'request', value: 'command' }, { key: 'id', value: id },
       { key: 'command', value: 'set-outputs' },
-      { key: 'outputs', value: JSON.stringify({ hyperhdr }) },
+      { key: 'outputs', value: JSON.stringify({ lumo }) },
     ]),
 
     start() {

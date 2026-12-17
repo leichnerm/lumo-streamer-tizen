@@ -3,7 +3,7 @@ import type { ServiceCommandResult } from '@ambilight/protocol';
 export interface Tuning {
   method: 'plane' | 'screen' | 'auto';
   width: number;
-  outputWidth: number;
+  fec: boolean;
   fps: number;
   idleMs: number;
   blankMs: number;
@@ -12,14 +12,14 @@ export interface Tuning {
 export interface Target extends Tuning {
   host: string;
   port: number;
-  priority: number;
   enabled: boolean;
 }
 
 export interface Status {
-  outputs: { hyperhdr: Target };
+  serviceSeconds?: number;
+  outputs: { lumo: Target };
   capture: { code: number; method: string | null; comparison: string | null; state: string; error: string | null; fps: number; sample: string | null; requestWidth: number; requestHeight: number; width: number; height: number };
-  hyperhdr: { connected: boolean; replies: number; lastError: string | null } | null;
+  lumo: { framesSent: number; sendErrors: number; lastError: string | null } | null;
 }
 
 export type ServiceLink =

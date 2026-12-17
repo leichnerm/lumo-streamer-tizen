@@ -1,4 +1,10 @@
-# HyperHDR for Tizen
+# Lumo UDP for Tizen
+
+Start the [LUM1 receiver](lumo/README.md) on your local network. In **Сервер**,
+enter the receiver IPv4 address or host name and UDP port (default 19400).
+Select **Применить и сохранить**. This build requires a LUM1 receiver.
+Upgrading retains the saved server and capture settings, including the port
+of any former TCP target. Verify that Lumo listens there.
 
 Use the top button to switch between **Сервер** and **Захват**. Select a row
 with ↑ ↓ and change its value with ← →. **Применить и сохранить** saves both
@@ -7,23 +13,26 @@ capture defaults in the form. Apply to confirm. Back closes the capture page,
 then exits the launcher. Streaming continues in the background.
 
 * New installations and the reset button use Авто, a 240×136 request,
-  240×135 RGB output, no FPS limit, a 300 ms idle poll and 700 ms until black.
+  XOR recovery, no FPS limit, a 300 ms idle poll and 700 ms until black.
   Existing saved choices take precedence. Video Plane may return 960×540
   regardless of the request.
 * Capture Screen uses the ARM32 Tizen 6.0 interface described in
   [HyperTizen #2](https://github.com/lowryn/HyperTizen/pull/2) and
   [upstream #55](https://github.com/exzos28/tizen-os-ambilight/pull/55).
   On QE50LS03AAUXCE select Capture Screen at 240×136 to skip the startup
-  comparison. A 240×135 output uses the optimized NV12 conversion path. Smaller requests cropped 4K video. Saved settings below the
-  minimum migrate to 240×136 without changing the server or capture method.
-  This private interface can fail or crash on incompatible firmware.
-* Авто compares up to six sequential reads per method, including conversion time,
-  and selects the faster valid source. Repeat by applying again or resuming.
-  Compare on the same video. Menu capture may differ from playback.
-* Request sizes are 240×136, 320×180, 480×270 and 960×540. HyperHDR output is independently selectable from 16×9 to 240×135 RGB.
-  Без лимита removes the sleep between successful frames and can increase CPU load.
-  The panel retains the last measurement while video is unavailable. FPS counts
-  successful captures, excluding black fallback frames. DRM can block capture.
+  comparison. Requests smaller than 240×136 cropped 4K video.
+* Авто compares up to six sequential reads per capture method. Resume
+  capture or apply settings to repeat the comparison.
+* Capture requests range from 240×136 to 960×540. Each frame carries the
+  actual dimensions returned by the TV. Row padding is removed and the
+  NV12 samples are sent at full capture resolution.
+* **Коррекция потерь** adds one XOR packet per frame. It defaults to on.
+  Existing UDP settings keep their previous FEC choice. At 240×136 this
+  sends 41 datagrams instead of 40. The receiver can reconstruct one
+  missing data packet exactly if the parity packet arrives.
+* FPS counts successful captures. Sent frames count local socket writes
+  of complete frames, including black fallback frames. Check delivery on
+  Lumo. The service sends no acknowledgements and requests none.
 
 ## Build for Apps2Samsung
 
@@ -40,11 +49,11 @@ the current working tree, including uncommitted changes.
 
 ## Tests
 
-Run from the root with .NET 8 installed. Set BENCH=1 for the reference and optimized
-960 × 540 conversion times, in that order, over 500 frames.
+Run from the root with .NET 8 and a current stable Rust toolchain.
 
 ```sh
 dotnet build .github/tv-service-check/ServiceCheck.csproj
-cd .github/tv-service-check/Tests
-BENCH=1 DOTNET_TieredCompilation=0 dotnet run -c Release
+(cd .github/tv-service-check/Tests && dotnet run -c Release)
+rustc --edition 2024 --test tv/lumo/verify.rs -o /tmp/lumo-verify
+/tmp/lumo-verify
 ```

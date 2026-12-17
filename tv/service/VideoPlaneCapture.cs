@@ -16,8 +16,8 @@ namespace Service
 
     interface IFrameSink
     {
-        // Writable until Publish transfers ownership to the sender.
-        Span<byte> Pixels { get; }
+        void WriteNv12(ReadOnlySpan<byte> y, ReadOnlySpan<byte> uv, PlaneGeometry g);
+        void Black();
         void Publish();
     }
 
@@ -28,8 +28,7 @@ namespace Service
         public sealed class Timing
         {
             public int Width = 320, Height = 180;
-            public int OutputWidth = 64, OutputHeight = 36;
-            public int FrameMs = 33;       // target ~30 fps including capture and conversion
+            public int FrameMs = 33;       // target ~30 fps including capture and copy
             public int IdleMs = 300;       // poll while there is no picture
             public int BlankAfterMs = 700; // without a frame for this long send black
             public int MaxErrors = 50;     // errors in a row that end the run
@@ -41,7 +40,6 @@ namespace Service
             result = "нет видео";
             if (source == null) return double.PositiveInfinity;
             int w = 0, h = 0, valid = 0;
-            var scratch = new byte[timing.OutputWidth * timing.OutputHeight * 3];
             long start = System.Diagnostics.Stopwatch.GetTimestamp();
             for (int i = 0; i < 6 && !token.IsCancellationRequested; i++)
             {
@@ -57,7 +55,6 @@ namespace Service
                     result = "формат недоступен";
                     return double.PositiveInfinity;
                 }
-                VideoImage.ResizeInto(source.Y, source.C, g, timing.OutputWidth, timing.OutputHeight, scratch);
                 valid++;
             }
             if (valid < 4) return double.PositiveInfinity;
@@ -95,7 +92,7 @@ namespace Service
                     errors = 0;
                     lastPictureTicks = Environment.TickCount64;
                     misses = 0;
-                    VideoImage.ResizeInto(source.Y, source.C, g, timing.OutputWidth, timing.OutputHeight, sink.Pixels);
+                    sink.WriteNv12(source.Y, source.C, g);
                     status.Frame(g, callMs, (int)(Environment.TickCount64 - lastPictureTicks));
                     sink.Publish();
                     Wait(token, timing.FrameMs - (int)(Environment.TickCount64 - start));
@@ -126,7 +123,7 @@ namespace Service
                 if (Environment.TickCount64 - lastPictureTicks >= timing.BlankAfterMs)
                 {
                     status.NoVideo(rc == Protected);
-                    sink.Pixels.Clear();
+                    sink.Black();
                     sink.Publish();
                 }
                 // Short gaps during playback should cost a frame, not 300 ms.
