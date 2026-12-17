@@ -1,0 +1,87 @@
+name: Release Lumo Streamer
+
+on:
+  pull_request:
+    branches: [main]
+    types: [closed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: >-
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.event.pull_request.head.ref, 'release/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: tv/app/package-lock.json
+      - name: Check release branch and manifests
+        id: version
+        env:
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: |
+          node scripts/sync-versions.mjs --check
+          version=$(node -p 'require("./package.json").version')
+          if [[ "$BRANCH" != "release/$version" && "$BRANCH" != "release/v$version" ]]; then
+            echo "::error::Expected release/$version or release/v$version"
+            exit 1
+          fi
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - run: npm test
+      - run: npm run wgt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tv-package
+          path: |
+            tv/release/lumo-streamer-${{ steps.version.outputs.tag }}.wgt
+            tv/release/SHA256SUMS-tv.txt
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: tv-package
+      - name: Publish WGT and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.build.outputs.tag }}
+          TARGET: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          package="lumo-streamer-$TAG.wgt"
+          test -s "$package"
+          sha256sum --check SHA256SUMS-tv.txt
+          refs=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$TAG" --jq '.[].ref')
+          if grep -Fxq "refs/tags/$TAG" <<< "$refs"; then
+            echo "::error::Tag $TAG already exists"
+            exit 1
+          fi
+          gh release create "$TAG" "$package" SHA256SUMS-tv.txt \
+            --target "$TARGET" --title "Lumo Streamer $TAG" --generate-notes
