@@ -8,31 +8,8 @@ namespace Service
     {
         private static void VideoPlaneTests()
         {
-            ToRgbTests();
             ResolveTests();
             VideoPlaneLoopTests();
-        }
-
-        private static byte[] Rgb(double y, double u, double v)
-        {
-            var o = new byte[3];
-            Nv12.ToRgb(y, u, v, o);
-            return o;
-        }
-
-        private static bool Near(byte[] a, int r, int g, int b, int tol) =>
-            Math.Abs(a[0] - r) <= tol && Math.Abs(a[1] - g) <= tol && Math.Abs(a[2] - b) <= tol;
-
-        private static void ToRgbTests()
-        {
-            Check(Near(Rgb(235, 128, 128), 255, 255, 255, 1), "BT.601 limited: Y 235 is white");
-            Check(Near(Rgb(16, 128, 128), 0, 0, 0, 0), "BT.601 limited: Y 16 is black");
-            Check(Near(Rgb(81, 90, 240), 255, 0, 0, 3), "BT.601 limited: (81, 90, 240) is red");
-            Check(Near(Rgb(145, 54, 34), 0, 255, 0, 3), "BT.601 limited: (145, 54, 34) is green");
-            Check(Near(Rgb(41, 240, 110), 0, 0, 255, 3), "BT.601 limited: (41, 240, 110) is blue");
-            var nearBlack = Rgb(20, 124, 129);
-            Check(Math.Max(nearBlack[0], Math.Max(nearBlack[1], nearBlack[2])) - Math.Min(nearBlack[0], Math.Min(nearBlack[1], nearBlack[2])) <= 1,
-                "near black the chroma offset of these planes (U 124, V 129) doesn't tint the color");
         }
 
         private static void ResolveTests()
@@ -104,13 +81,20 @@ namespace Service
 
         private sealed class TestSink : IFrameSink
         {
-            private readonly byte[] _pixels;
+            private ImageMailbox _box;
             public readonly List<byte[]> Frames = new List<byte[]>();
-            public TestSink(VideoPlaneCapture.Timing t) => _pixels = new byte[t.OutputWidth * t.OutputHeight * 3];
-            public Span<byte> Pixels => _pixels;
-            public void WriteNv12(ReadOnlySpan<byte> y, ReadOnlySpan<byte> uv, PlaneGeometry g) => throw new NotSupportedException();
-            public void Black() => Pixels.Clear();
-            public void Publish() => Frames.Add(Pixels.ToArray());
+            public TestSink(VideoPlaneCapture.Timing t) => _box = new ImageMailbox(t.Width, t.Height);
+            public void WriteNv12(ReadOnlySpan<byte> y, ReadOnlySpan<byte> uv, PlaneGeometry g)
+            {
+                if (_box.Width != g.W || _box.Height != g.H) _box = new ImageMailbox(g.W, g.H);
+                _box.WriteNv12(y, uv, g);
+            }
+            public void Black() => _box.Black();
+            public void Publish()
+            {
+                _box.Publish();
+                Frames.Add((byte[])_box.Take().Clone());
+            }
         }
 
         private static (bool clean, CaptureStatus status, List<byte[]> frames, FakePlane plane) RunPlane(int[] codes, (int, int) size, int cancelAfter, VideoPlaneCapture.Timing timing = null)
@@ -123,7 +107,8 @@ namespace Service
             return (clean, status, sink.Frames, plane);
         }
 
-        private static bool IsBlack(byte[] f) => f.AsSpan().IndexOfAnyExcept((byte)0) < 0;
+        private static bool IsBlack(byte[] f) => f.AsSpan(0, f.Length * 2 / 3).IndexOfAnyExcept((byte)16) < 0 &&
+            f.AsSpan(f.Length * 2 / 3).IndexOfAnyExcept((byte)128) < 0;
 
         private static void VideoPlaneLoopTests()
         {

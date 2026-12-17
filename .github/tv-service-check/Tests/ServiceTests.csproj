@@ -13,10 +13,7 @@
     <Compile Include="../../../tv/service/LumoUdp.cs" />
     <Compile Include="Program.cs" />
     <Compile Include="UdpTests.cs" />
-    <Compile Include="FramePerformanceTests.cs" />
-    <Compile Include="../../../tv/service/VideoImage.cs" />
-    <Compile Include="../../../tv/service/HyperHdrProtocol.cs" />
-    <Compile Include="../../../tv/service/HyperHdrOutput.cs" />
+    <Compile Include="../../../tv/service/LumoOutput.cs" />
     <Compile Include="../../../tv/service/OutputConfig.cs" />
     <Compile Include="../../../tv/service/SettingsFile.cs" />
     <Compile Include="../../../tv/service/ServiceStatus.cs" />
@@ -27,8 +24,5 @@
     <Compile Include="VideoPlaneTests.cs" />
   </ItemGroup>
 
-  <ItemGroup>
-    <PackageReference Include="Google.FlatBuffers" Version="25.2.10" />
-  </ItemGroup>
 
 </Project>

@@ -1,4 +1,4 @@
-> **HyperHDR fork** — The TV app streams 64 × 36 video directly to HyperHDR.
+> **Lumo UDP fork** · The TV app streams native NV12 directly to Lumo over UDP.
 > See [TV setup and build](tv/README.md). The original project documentation below
 > describes the upstream firmware and launcher.
 

@@ -1,7 +1,7 @@
 # LUM1 for Lumo
 
 The TV sends native NV12 over IPv4 UDP to the configured destination port.
-TCP and UDP may both use 19400. Limit UDP access to the trusted TV on the LAN.
+The default UDP port is 19400. Limit UDP access to the trusted TV on the LAN.
 There is no authentication or encryption. An IP filter alone does not authenticate a sender.
 
 ## Integration in lumo-rs
@@ -55,10 +55,9 @@ fn read_udp(
    Apply the existing stale-source lighting policy if frames stop entirely.
 6. Start Lumo first. Allow inbound UDP/19400 on the receiving computer.
    On the TV set the **server** IP to the Lumo host (previously 192.168.0.42),
-   choose Capture Screen, 240×136, unlimited FPS and Lumo UDP + FEC.
+   choose Capture Screen, 240×136, unlimited FPS and enable **Коррекция потерь**.
    Apply and verify 240×136 on Lumo. Local send counts cannot confirm delivery.
-   Compare against Lumo UDP and HyperHDR TCP with Original NV12 on the same
-   4K HDR clip. Record received FPS, stalls, CPU and dropped frames per mode.
+   Monitor received FPS, stalls and dropped frames on the receiver.
    Large captures can produce bursts of up to 637 datagrams per frame.
    If necessary, increase SO_RCVBUF with socket2 and drain on a dedicated thread.
 

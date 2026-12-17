@@ -8,8 +8,8 @@ namespace Service
     class App : ServiceApplication, ICommandTarget
     {
         private readonly long _startedAt = Environment.TickCount64;
-        private volatile HyperHdrOutput _hyperHdr;
-        private HyperHdrSettings _config;
+        private volatile LumoOutput _output;
+        private LumoSettings _config;
         private CaptureLoop _capture;
 
         private SecVideoPlane _videoPlane;
@@ -25,7 +25,7 @@ namespace Service
         protected override void OnCreate()
         {
             base.OnCreate();
-            Apply(HyperHdrSettings.Load(SavedPath, Path.Combine(DirectoryInfo.Resource, "ambilight.json")));
+            Apply(LumoSettings.Load(SavedPath, Path.Combine(DirectoryInfo.Resource, "ambilight.json")));
             _capture = new CaptureLoop(RunVideoPlane, _captureStatus, SendLog, 2000,
                 new[] { 1000, 2000, 3000, 5000, 10000, 30000 });
             _statusPort = StatusPort.TryStart(BuildStatusJson, this, SendLog);
@@ -40,15 +40,15 @@ namespace Service
             _config.WriteJson(w);
             w.WritePropertyName("capture");
             _captureStatus.WriteJson(w);
-            w.WritePropertyName("hyperhdr");
-            if (_hyperHdr == null) w.WriteNullValue();
-            else _hyperHdr.WriteStatus(w);
+            w.WritePropertyName("lumo");
+            if (_output == null) w.WriteNullValue();
+            else _output.WriteStatus(w);
             w.WriteEndObject();
         });
 
         private bool RunVideoPlane(System.Threading.CancellationToken token)
         {
-            var output = _hyperHdr;
+            var output = _output;
             if (output == null)
             {
                 _captureStatus.NoVideo(false);
@@ -58,7 +58,6 @@ namespace Service
             var settings = output.Settings;
             var timing = new VideoPlaneCapture.Timing {
                 Width = settings.Width, Height = settings.Height,
-                Nv12Output = settings.Udp || settings.Nv12Output, OutputWidth = settings.OutputWidth, OutputHeight = settings.OutputHeight,
                 FrameMs = settings.Fps == 0 ? 0 : (int)Math.Round(1000.0 / settings.Fps),
                 IdleMs = settings.IdleMs, BlankAfterMs = settings.BlankMs
             };
@@ -111,13 +110,13 @@ namespace Service
             return VideoPlaneCapture.Run(screen ? _screen : _videoPlane, output, SendLog, _captureStatus, token, timing);
         }
 
-        private void Apply(HyperHdrSettings settings)
+        private void Apply(LumoSettings settings)
         {
-            var old = _hyperHdr;
-            var next = settings.Enabled ? new HyperHdrOutput(settings, SendLog) : null;
+            var old = _output;
+            var next = settings.Enabled ? new LumoOutput(settings) : null;
             next?.Start();
             _config = settings;
-            _hyperHdr = next;
+            _output = next;
             if (_capture != null && !_capture.IsPaused) _capture.Restart();
             if (old != null)
             {
@@ -126,7 +125,7 @@ namespace Service
             }
         }
 
-        void ICommandTarget.SetOutputs(HyperHdrSettings settings)
+        void ICommandTarget.SetOutputs(LumoSettings settings)
         {
             SettingsFile.WriteAtomic(SavedPath, StatusJson.Build(settings.WriteJson));
             Apply(settings);
@@ -144,7 +143,6 @@ namespace Service
             if (command == "stop") { _capture?.Dispose(); Exit(); }
             else if (command == "start")
             {
-                _hyperHdr?.ReconnectNow();
                 _capture?.Restart();
             }
         }
@@ -153,7 +151,7 @@ namespace Service
         {
             _capture?.Dispose();
             _statusPort?.Dispose();
-            _hyperHdr?.Dispose();
+            _output?.Dispose();
             base.OnTerminate();
         }
 

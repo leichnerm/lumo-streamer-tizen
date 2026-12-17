@@ -9,8 +9,27 @@ namespace Service
 {
     static partial class Program
     {
+        private static void PaddedPlaneTest()
+        {
+            var padded = new ImageMailbox(240, 136);
+            var y = new byte[256 * 136];
+            var uv = new byte[248 * 68];
+            new Random(11).NextBytes(y);
+            new Random(12).NextBytes(uv);
+            padded.WriteNv12(y, uv, new PlaneGeometry(240, 136, 256, 248));
+            padded.Publish();
+            var packed = padded.Take();
+            bool matches = true;
+            for (int row = 0; row < 136; row++)
+                matches &= y.AsSpan(row * 256, 240).SequenceEqual(packed.AsSpan(row * 240, 240));
+            for (int row = 0; row < 68; row++)
+                matches &= uv.AsSpan(row * 248, 240).SequenceEqual(packed.AsSpan((136 + row) * 240, 240));
+            Check(matches && packed.Length == 48960, "strip independent NV12 pitches without resampling");
+        }
+
         private static void UdpTests()
         {
+            PaddedPlaneTest();
             Directory.CreateDirectory("out");
             foreach (var (w,h) in new[] { (240,136), (320,180), (480,270), (720,540), (960,540) })
             {
@@ -61,9 +80,9 @@ namespace Service
             server.Client.ReceiveTimeout = 3000;
             int port = ((IPEndPoint)server.Client.LocalEndPoint).Port;
             string mode = fec ? "udp-fec" : "udp";
-            var settings = HyperHdrSettings.Parse($@"{{""hyperhdr"":{{""enabled"":true,""host"":""127.0.0.1"",""port"":{port},""priority"":150,""transport"":""{mode}""}}}}");
-            Check(HyperHdrSettings.Parse(StatusJson.Build(settings.WriteJson)).Transport == mode && !settings.Nv12Output, "UDP retains TCP preferences");
-            using var sender = new HyperHdrOutput(settings, (_,_) => {});
+            var settings = LumoSettings.Parse($@"{{""lumo"":{{""enabled"":true,""host"":""127.0.0.1"",""port"":{port},""fec"":{(fec ? "true" : "false")}}}}}");
+            Check(LumoSettings.Parse(StatusJson.Build(settings.WriteJson)).Fec == fec, "UDP FEC setting round trip");
+            using var sender = new LumoOutput(settings);
             sender.Start();
             sender.WriteNv12(raw,raw.AsSpan(240*136),new PlaneGeometry(240,136,240,240));
             sender.Publish();

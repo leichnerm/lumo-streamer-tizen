@@ -88,7 +88,7 @@ namespace Service
         public long Errors => Interlocked.Read(ref _errors);
         public volatile string LastError;
 
-        public void Run(HyperHdrSettings settings, Func<ImageMailbox> mailbox, AutoResetEvent wake, CancellationToken token)
+        public void Run(LumoSettings settings, Func<ImageMailbox> mailbox, AutoResetEvent wake, CancellationToken token)
         {
             while (!token.IsCancellationRequested)
             {
@@ -105,7 +105,7 @@ namespace Service
                         var frame = source?.Take();
                         if (frame == null) continue;
                         if (_encoder == null || _encoder.Width != source.Width || _encoder.Height != source.Height)
-                            _encoder = new LumoPackets(source.Width, source.Height, settings.Transport == "udp-fec", _session);
+                            _encoder = new LumoPackets(source.Width, source.Height, settings.Fec, _session);
                         _encoder.Encode(frame, unchecked(++_sequence));
                         foreach (var packet in _encoder.Packets)
                         {
