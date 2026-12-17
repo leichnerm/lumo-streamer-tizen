@@ -26,7 +26,7 @@ namespace Service
         {
             base.OnCreate();
             Apply(LumoSettings.Load(SavedPath, Path.Combine(DirectoryInfo.Resource, "ambilight.json")));
-            _capture = new CaptureLoop(RunVideoPlane, _captureStatus, SendLog, 2000,
+            _capture = new CaptureLoop(RunVideoPlane, _captureStatus, SendLog, 0,
                 new[] { 1000, 2000, 3000, 5000, 10000, 30000 });
             _statusPort = StatusPort.TryStart(BuildStatusJson, this, SendLog);
             _capture.Start();

@@ -1,0 +1,11 @@
+{
+  "name": "Lumo Streamer",
+  "description": "Stream native NV12 frames from a Samsung TV to Lumo over UDP with optional packet recovery.",
+  "category": "tools",
+  "repo": "leichnerm/tizen-os-ambilight",
+  "source": "release",
+  "branch": "feat/tv-video-plane-capture",
+  "assets": [
+    { "match": "^lumo-streamer-v.*[.]wgt$", "output_name": "LumoStreamer.wgt" }
+  ]
+}

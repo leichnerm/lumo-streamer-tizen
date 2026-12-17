@@ -1,18 +1,18 @@
-# Lumo UDP for Tizen
+# Lumo Streamer for Tizen
 
-Start the [LUM1 receiver](lumo/README.md) on your local network. In **Сервер**,
-enter the receiver IPv4 address or host name and UDP port (default 19400).
-Select **Применить и сохранить**. This build requires a LUM1 receiver.
-Upgrading retains the saved server and capture settings, including the port
-of any former TCP target. Verify that Lumo listens there.
+Start the [LUM1 receiver](lumo/README.md) on your local network. At first launch
+enter its IP address or host name under **Сервер**, then choose **Запустить**.
+The default UDP port is 19400. Open **Настройки** to change it.
 
-Use the top button to switch between **Сервер** and **Захват**. Select a row
-with ↑ ↓ and change its value with ← →. **Применить и сохранить** saves both
-pages and restarts capture unless paused. The reset button restores the original
-capture defaults in the form. Apply to confirm. Back closes the capture page,
-then exits the launcher. Streaming continues in the background.
+The service starts capturing automatically with a saved target. Opening the
+launcher leaves an active stream running. Use **Пауза** or **Продолжить**
+to control capture. Back exits the launcher and leaves the service running.
 
-* New installations and the reset button use Авто, a 240×136 request,
+In **Настройки**, use ↑ ↓ to select a row, ← → to change a value and OK
+to edit an address or port. **Сохранить** applies changes. Back discards
+unsaved settings. Saved server, port and capture preferences survive upgrades.
+
+* New installations use Авто, a 240×136 request,
   XOR recovery, no FPS limit, a 300 ms idle poll and 700 ms until black.
   Existing saved choices take precedence. Video Plane may return 960×540
   regardless of the request.
@@ -30,14 +30,13 @@ then exits the launcher. Streaming continues in the background.
   Existing UDP settings keep their previous FEC choice. At 240×136 this
   sends 41 datagrams instead of 40. The receiver can reconstruct one
   missing data packet exactly if the parity packet arrives.
-* FPS counts successful captures. Sent frames count local socket writes
-  of complete frames, including black fallback frames. Check delivery on
-  Lumo. The service sends no acknowledgements and requests none.
+* FPS counts successful captures. The indicator reflects local sending.
+  Confirm delivery in Lumo because UDP has no acknowledgement here.
 
 ## Build for Apps2Samsung
 
 From the repository root, run `npm run wgt`. The output is
-`tv/release/ambilight-tv-v<version>.wgt` with a SHA-256 checksum in the same folder.
+`tv/release/lumo-streamer-v<version>.wgt` with a SHA-256 checksum in the same folder.
 [Install the WGT through Apps2Samsung](../docs/INSTALL.md#40-install-with-apps2samsung)
 to sign it for your TV.
 

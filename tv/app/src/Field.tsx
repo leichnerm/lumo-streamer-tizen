@@ -10,7 +10,7 @@ const KEY_CANCEL = 65385;
 export interface FieldProps {
   id: string;
   label: string;
-  hint: string;
+  onSelect: () => void;
   value: string;
   numeric?: boolean;
   focused: boolean;
@@ -55,10 +55,9 @@ export function Field(p: FieldProps) {
   };
 
   return (
-    <div class={`out-field${p.focused ? ' focused' : ''}${p.editing ? ' editing' : ''}`}>
+    <div onClick={p.onSelect} class={`out-field${p.focused ? ' focused' : ''}${p.editing ? ' editing' : ''}`}>
       <div class="out-field-text">
         <label for={p.id} class="out-field-label">{p.label}</label>
-        <span id={`${p.id}-hint`} class="out-field-hint">{p.hint}</span>
       </div>
       <input
         ref={ref}
@@ -67,11 +66,12 @@ export function Field(p: FieldProps) {
         type="text"
         inputMode={p.numeric ? 'numeric' : 'url'}
         autocomplete="off"
+        readOnly={!p.editing}
+        placeholder={p.numeric ? "19400" : "IP или имя сервера"}
         spellcheck={false}
         maxLength={p.numeric ? 5 : 253}
         value={p.value}
         tabIndex={-1}
-        aria-describedby={`${p.id}-hint`}
         onInput={(e) => p.onInput((e.currentTarget as HTMLInputElement).value)}
         onKeyDown={onKeyDown}
         // The keyboard closed some other way: keep what was typed.

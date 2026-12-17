@@ -137,7 +137,7 @@ export function createServiceClient(tz: TizenApi.Tizen): ServiceApi {
           const control = new tz.ApplicationControl(
             'http://tizen.org/appcontrol/operation/default',
             null, null, null,
-            [new tz.ApplicationControlData('command', ['start'])],
+            [],
           );
           tz.application.launchAppControl(control, serviceAppId, () => resolve(), (err) => reject(new Error(err.message)));
         } catch (e) {

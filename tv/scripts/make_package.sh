@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the TV hybrid package (launcher web app + .NET service) published on GitHub Releases:
 #
-#   ambilight-tv-v<version>.wgt   both apps in one package, version from the root package.json
+#   lumo-streamer-v<version>.wgt   both apps in one package, version from the root package.json
 #   SHA256SUMS-tv.txt
 #
 # The package is signed with the Tizen SDK's default (emulator) certificate. A retail TV only
@@ -80,10 +80,10 @@ else
 fi
 [ -f "$WGT" ] || { echo "tz pack produced no $WGT" >&2; exit 1; }
 
-NAME="ambilight-tv-v$VERSION.wgt"
+NAME="lumo-streamer-v$VERSION.wgt"
 unzip -tq "$WGT"
 unzip -Z1 "$WGT" > "$WORK/wgt-files"
-for f in res/wgt/{config.xml,index.html,assets/app.js,assets/app.css} bin/Service.dll res/{ambilight.json,libtzcapturec.so} tizen-manifest.xml author-signature.xml signature1.xml; do
+for f in res/wgt/{config.xml,icon.png,index.html,assets/app.js,assets/app.css,assets/lumo.svg,assets/manrope-latin.woff2,assets/manrope-cyrillic.woff2,assets/Manrope-LICENSE.txt} shared/res/Service.png bin/Service.dll res/{ambilight.json,libtzcapturec.so} tizen-manifest.xml author-signature.xml signature1.xml; do
     grep -Fxq "$f" "$WORK/wgt-files" || { echo "$f is missing from the .wgt" >&2; exit 1; }
 done
 cp "$WGT" "$OUT/$NAME"
